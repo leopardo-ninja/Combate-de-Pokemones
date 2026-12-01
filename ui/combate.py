@@ -4,6 +4,7 @@ import pygame
 import sonido
 import efectos
 import entrada_pokemon
+import derrota_pokemon
 from config import (
     BLANCO, NEGRO, GRIS_CLARO, GRIS_OSCURO, AZUL_BOTON, ROJO_BOTON, VERDE_BOTON, FUENTE, FUENTE_CHICA, FUENTE_GRANDE, FUENTE_HABILIDAD, RUTA_FUENTE
 )
@@ -177,6 +178,9 @@ class EscenaCombate:
         # Entrada de los Pokémon con la Poké Ball: qué Pokémon había en el frame anterior y la animación en curso de cada lado
         self.pokemons_vistos = {"ia": None, "jugador": None}
         self.entradas = {"ia": None, "jugador": None}
+        # Derrota de los Pokémon: animación en curso de cada lado (cae y desaparece) y los Pokémon cuya caída ya ocurrió (se guarda su id)
+        self.derrotas = {"ia": None, "jugador": None}
+        self.caidos = set()
         # Frames que le quedan al parpadeo blanco de cada lado cuando recibe daño
         self.flash = {"ia": 0, "jugador": 0}
         self.gestor = efectos.GestorEfectos()   # animaciones de las habilidades
@@ -187,7 +191,25 @@ class EscenaCombate:
 
     # True mientras se reproduce la animación de una habilidad.
     def ocupado(self):
-        return self.gestor.ocupado() or self.entradas["ia"] is not None or self.entradas["jugador"] is not None
+        hay_entrada = self.entradas["ia"] is not None or self.entradas["jugador"] is not None
+        hay_derrota = self.derrotas["ia"] is not None or self.derrotas["jugador"] is not None
+        derrota_pendiente = self._derrota_pendiente("ia") or self._derrota_pendiente("jugador")
+        return self.gestor.ocupado() or hay_entrada or hay_derrota or derrota_pendiente
+
+    # Pokémon que se muestra en pantalla de cada lado. Casi siempre es el activo del motor, pero el motor cambia al siguiente en cuanto
+    # uno se debilita: la escena sigue mostrando al derrotado hasta que termina de caer
+    def _pokemon_mostrado(self, quien):
+        mostrado = self.pokemons_vistos[quien]
+        if mostrado is not None:
+            return mostrado
+        if quien == "ia":
+            return self.combate.pokemon_ia
+        return self.combate.pokemon_jugador
+
+    # True si el Pokémon mostrado ya se debilitó pero su animación de caída todavía no ha empezado
+    def _derrota_pendiente(self, quien):
+        mostrado = self.pokemons_vistos[quien]
+        return mostrado is not None and mostrado.esta_debilitado() and id(mostrado) not in self.caidos
 
     # Anima la habilidad; 'al_impactar' (aplicar el daño en el motor) se llama en el golpe.
     def lanzar_habilidad(self, quien, habilidad, al_impactar, mensaje=None):
@@ -265,6 +287,15 @@ class EscenaCombate:
     def _revisar_entradas(self):
         activos = {"ia": self.combate.pokemon_ia, "jugador": self.combate.pokemon_jugador}
         for quien, pokemon in activos.items():
+            # Mientras el derrotado cae no ocurre nada más en este lado
+            if self.derrotas[quien] is not None:
+                continue
+            # Si el Pokémon mostrado se debilitó, primero cae. Empieza cuando termina la animación del golpe y el parpadeo
+            if self._derrota_pendiente(quien):
+                if not self.gestor.ocupado() and self.flash[quien] == 0:
+                    self.caidos.add(id(self.pokemons_vistos[quien]))
+                    self.derrotas[quien] = derrota_pokemon.DerrotaPokemon(quien)
+                continue
             if pokemon is not self.pokemons_vistos[quien]:
                 primera_vez = self.pokemons_vistos[quien] is None
                 self.pokemons_vistos[quien] = pokemon
@@ -276,6 +307,17 @@ class EscenaCombate:
 
     # Dibuja la animación de entrada si la hay; si no, el Pokémon normal (con su parpadeo de daño)
     def _dibujar_pokemon_o_entrada(self, pantalla, imagen_pokemon, pos, quien):
+        # Derrota: el Pokémon cae y se desvanece
+        derrota = self.derrotas[quien]
+        if derrota is not None:
+            derrota.dibujar(pantalla, imagen_pokemon, pos)
+            if derrota.terminada():
+                self.derrotas[quien] = None
+            return
+        # Un Pokémon que ya cayó no se vuelve a dibujar
+        mostrado = self.pokemons_vistos[quien]
+        if mostrado is not None and id(mostrado) in self.caidos:
+            return
         entrada = self.entradas[quien]
         if entrada is None:
             self._dibujar_pokemon(pantalla, imagen_pokemon, pos, quien)
@@ -286,6 +328,10 @@ class EscenaCombate:
 
     # La caja de vida aparece cuando el Pokémon ya salió de la bola
     def _caja_visible(self, quien):
+        # La caja del derrotado se queda mientras cae y desaparece cuando termina
+        mostrado = self.pokemons_vistos[quien]
+        if mostrado is not None and id(mostrado) in self.caidos and self.derrotas[quien] is None:
+            return False
         entrada = self.entradas[quien]
         return entrada is None or entrada.salio()
 
@@ -470,10 +516,13 @@ class EscenaCombate:
         combate = self.combate
 
         # Cada sprite se ajusta a su caja: los grandes se reducen y todos apoyan los pies en el círculo (ver ajustar_tamano_pokemon)
-        imagen_ia = obtener_pokemon(combate.pokemon_ia.nombre, "frente", TAM_LIENZO_POKEMON["ia"], (200, 50, 50))
-        sprite_ia = ajustar_tamano_pokemon(combate.pokemon_ia.nombre, "ia", imagen_ia)
-        imagen_jugador = obtener_pokemon(combate.pokemon_jugador.nombre, "espalda", TAM_LIENZO_POKEMON["jugador"], (50, 100, 200))
-        sprite_jugador = ajustar_tamano_pokemon(combate.pokemon_jugador.nombre, "jugador", imagen_jugador)
+        # Se usa el Pokémon mostrado (no el activo del motor) para que el derrotado siga a la vista mientras cae
+        mostrado_ia = self._pokemon_mostrado("ia")
+        mostrado_jugador = self._pokemon_mostrado("jugador")
+        imagen_ia = obtener_pokemon(mostrado_ia.nombre, "frente", TAM_LIENZO_POKEMON["ia"], (200, 50, 50))
+        sprite_ia = ajustar_tamano_pokemon(mostrado_ia.nombre, "ia", imagen_ia)
+        imagen_jugador = obtener_pokemon(mostrado_jugador.nombre, "espalda", TAM_LIENZO_POKEMON["jugador"], (50, 100, 200))
+        sprite_jugador = ajustar_tamano_pokemon(mostrado_jugador.nombre, "jugador", imagen_jugador)
 
         # Fondo y bases del escenario elegido
         pantalla.blit(obtener_fondo_escenario(self.escenario), (0, 0))
@@ -499,10 +548,10 @@ class EscenaCombate:
         combate = self.combate
         if self._caja_visible("ia"):
             self._dibujar_bandeja_equipo(pantalla, "ia")
-            self._dibujar_caja_vida(pantalla, "rival", combate.pokemon_ia, False)
+            self._dibujar_caja_vida(pantalla, "rival", self._pokemon_mostrado("ia"), False)
         if self._caja_visible("jugador"):
             self._dibujar_bandeja_equipo(pantalla, "jugador")
-            self._dibujar_caja_vida(pantalla, "jugador", combate.pokemon_jugador, True)
+            self._dibujar_caja_vida(pantalla, "jugador", self._pokemon_mostrado("jugador"), True)
 
     # Según el menú en el que esté el jugador se dibujan unos botones u otros
     def _dibujar_menus(self, pantalla):
