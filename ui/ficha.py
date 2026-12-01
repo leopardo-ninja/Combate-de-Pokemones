@@ -4,7 +4,8 @@ import pygame
 from config import (
     BLANCO, AZUL_DS, COLORES_TIPO, FUENTE, FUENTE_CHICA, FUENTE_GRANDE
 )
-from pokemons import CATALOGO_POKEMONS
+from pokemons import LISTA_POKEMONS
+from motor_combate import calcular_pp
 from .utilidades import separar_texto_en_lineas
 from .recursos import obtener_pokemon
 
@@ -14,118 +15,151 @@ SEP_IMAGEN = 6                      # espacio entre la imagen y el nombre
 MARGEN_INF = 14                     # espacio libre al final de la ficha
 TAM_IMAGEN_MIN = 80
 TAM_IMAGEN_MAX = 200
-ESTADISTICAS = (("Ataque", "ataque"), ("Defensa", "defensa"), ("At. Esp.", "atk_esp"),
-                ("Def. Esp.", "def_esp"), ("Velocidad", "velocidad"))
+FACTOR_MAXIMO = 2.5                 # cuánto se puede ampliar el lienzo como máximo (ver _plan)
+PASO_FACTOR = 0.05                  # de cuánto en cuánto sube el factor al probar
 
-# Plan ya calculado para cada tamaño de ficha: (ancho, alto) -> (factor, lado de la imagen)
+# Cachés (diccionarios para no repetir cálculos en cada frame):
+# - _CACHE_PLAN: para cada tamaño de ficha (ancho, alto) guarda su plan (factor, lado de la imagen)
+# - _CACHE_FICHAS: fichas que hubo que reducir para que cupieran: (nombre, ancho, alto) -> imagen ya reducida
 _CACHE_PLAN = {}
-# Fichas que hubo que reducir para que cupieran: (nombre, ancho, alto) -> superficie ya escalada
 _CACHE_FICHAS = {}
 
 
-# Estadística con su barra (el relleno es proporcional al valor)
-def _dibujar_barra(pantalla, x, y, derecha, etiqueta, valor, color):
+# Estadística con su barra (el relleno es proporcional al valor). x_derecho es donde termina el número
+def _dibujar_barra(pantalla, x, y, x_derecho, etiqueta, valor, color):
     pantalla.blit(FUENTE_CHICA.render(etiqueta, True, (200, 220, 250)), (x, y))
     barra = pygame.Rect(x + 170, y + 4, 220, 18)
     pygame.draw.rect(pantalla, (25, 28, 40), barra, border_radius=9)
-    ancho = int(barra.width * min(valor, STAT_MAX) / STAT_MAX)
-    if ancho > 0:
-        pygame.draw.rect(pantalla, color, (barra.x, barra.y, ancho, barra.height), border_radius=9)
+    # Si el valor pasa de STAT_MAX la barra queda llena, no se sale
+    ancho_relleno = int(barra.width * min(valor, STAT_MAX) / STAT_MAX)
+    if ancho_relleno > 0:
+        pygame.draw.rect(pantalla, color, (barra.x, barra.y, ancho_relleno, barra.height), border_radius=9)
     pygame.draw.rect(pantalla, (90, 105, 140), barra, 2, border_radius=9)
     num = FUENTE_CHICA.render(str(valor), True, BLANCO)
-    pantalla.blit(num, num.get_rect(midright=(derecha, y + 13)))
+    pantalla.blit(num, num.get_rect(midright=(x_derecho, y + 13)))
 
 
 # Todo lo que va debajo de la imagen: nombre, tipo, estadísticas, descripción y habilidades.
-# Si pantalla es None no dibuja nada y solo mide: así se calcula cuánto espacio queda para la imagen.
+# Esta función tiene dos usos según el parámetro "dibujar":
+# - dibujar=True: dibuja el texto sobre "superficie".
+# - dibujar=False: no dibuja nada, solo va sumando altura (superficie puede ser None). Sirve para MEDIR cuánto
+#   espacio ocupa el texto y así saber cuánto queda libre para la imagen.
 # Devuelve la posición y donde termina el contenido.
-def _contenido(pantalla, rect, nombre, datos, y, color_tipo):
+def _texto_de_la_ficha(superficie, rect, pokemon, y, color_tipo, dibujar):
     centro = rect.centerx
     x = rect.x + 30
+    x_derecho = rect.right - 30
 
-    if pantalla is not None:
-        txt = FUENTE_GRANDE.render(nombre.upper(), True, color_tipo)
-        pantalla.blit(txt, txt.get_rect(midtop=(centro, y)))
+    # Nombre
+    if dibujar:
+        txt = FUENTE_GRANDE.render(pokemon.nombre.upper(), True, color_tipo)
+        superficie.blit(txt, txt.get_rect(midtop=(centro, y)))
     y += FUENTE_GRANDE.get_height() + 2
 
-    if pantalla is not None:
-        txt = FUENTE.render(f"Tipo: {datos['tipo']} | HP: {datos['hp']}", True, color_tipo)
-        pantalla.blit(txt, txt.get_rect(midtop=(centro, y)))
+    # Tipo y vida
+    if dibujar:
+        txt = FUENTE.render(f"Tipo: {pokemon.tipo} | HP: {pokemon.hp}", True, color_tipo)
+        superficie.blit(txt, txt.get_rect(midtop=(centro, y)))
     y += FUENTE.get_height() + 10
 
-    # Estadísticas con barra
-    for etiqueta, clave in ESTADISTICAS:
-        if pantalla is not None:
-            _dibujar_barra(pantalla, x, y, rect.right - 30, etiqueta, datos[clave], color_tipo)
+    # Estadísticas con barra (lista de pares: nombre que se muestra, valor)
+    estadisticas = [("Ataque", pokemon.ataque), ("Defensa", pokemon.defensa), ("At. Esp.", pokemon.atk_esp),
+                    ("Def. Esp.", pokemon.def_esp), ("Velocidad", pokemon.velocidad)]
+    for etiqueta, valor in estadisticas:
+        if dibujar:
+            _dibujar_barra(superficie, x, y, x_derecho, etiqueta, valor, color_tipo)
         y += FUENTE_CHICA.get_linesize() + 4
     y += 6
 
-    # Descripción
-    for linea in separar_texto_en_lineas(datos["desc"], FUENTE_CHICA, rect.width - 60):
-        if pantalla is not None:
-            pantalla.blit(FUENTE_CHICA.render(linea.strip(), True, BLANCO), (x, y))
+    # Descripción (partida en varias líneas para que quepa en el ancho de la ficha)
+    for linea in separar_texto_en_lineas(pokemon.desc, FUENTE_CHICA, rect.width - 60):
+        if dibujar:
+            superficie.blit(FUENTE_CHICA.render(linea.strip(), True, BLANCO), (x, y))
         y += FUENTE_CHICA.get_linesize()
     y += 8
 
-    # Habilidades
-    if pantalla is not None:
-        pantalla.blit(FUENTE.render("Habilidades:", True, (200, 220, 250)), (x, y))
+    # Habilidades: cada una es una tupla (nombre, potencia, tipo)
+    if dibujar:
+        superficie.blit(FUENTE.render("Habilidades:", True, (200, 220, 250)), (x, y))
     y += FUENTE.get_linesize()
-    for nombre_hab, potencia, tipo_hab in datos["habilidades"]:
-        if pantalla is not None:
-            detalle = "Estado" if potencia == 0 else f"{tipo_hab} - Pot. {potencia}"
-            pantalla.blit(FUENTE_CHICA.render(f"• {nombre_hab} ({detalle})", True, BLANCO), (x, y))
+    for habilidad in pokemon.habilidades:
+        if dibujar:
+            nombre_habilidad, potencia, tipo_habilidad = habilidad
+            if potencia == 0:
+                detalle = "Estado"
+            else:
+                detalle = f"{tipo_habilidad} - Pot. {potencia}"
+            usos = calcular_pp(habilidad)
+            superficie.blit(FUENTE_CHICA.render(f"• {nombre_habilidad} ({detalle}) - {usos} PP", True, BLANCO), (x, y))
         y += FUENTE_CHICA.get_linesize()
     return y
 
 
-# Calcula cómo dibujar la ficha para que quepa en rect. Devuelve (factor, lado de la imagen):
-# - La imagen ocupa lo que sobra después del texto del pokémon que más espacio necesita, así mide lo mismo para todos.
-# - Si ni con la imagen al mínimo cabe el texto (fuentes grandes o tarjeta pequeña), factor sube por encima de 1:
-#   la ficha se dibuja en un lienzo "factor" veces mayor y luego se reduce al tamaño de rect
+# Calcula cómo dibujar la ficha para que quepa en rect. Devuelve (factor, lado de la imagen).
+# Idea: el texto tiene un tamaño fijo, así que lo que sobra de la ficha es para la imagen.
+# - Se mide el texto del pokémon que más espacio necesita, así la imagen mide lo mismo para todos.
+# - Si ni con la imagen al mínimo cabe el texto (fuentes grandes o tarjeta pequeña), "factor" sube por encima de 1:
+#   la ficha se dibuja en un lienzo "factor" veces mayor y luego se reduce al tamaño de rect.
 def _plan(rect):
-    clave = (rect.width, rect.height)
-    if clave not in _CACHE_PLAN:
-        factor = 1.0
-        while True:
-            grande = pygame.Rect(0, 0, round(rect.width * factor), round(rect.height * factor))
-            texto_max = 0
-            for nombre, datos in CATALOGO_POKEMONS.items():
-                texto_max = max(texto_max, _contenido(None, grande, nombre, datos, 0, None))
-            libre = grande.height - MARGEN_SUP - SEP_IMAGEN - texto_max - MARGEN_INF
-            if libre >= TAM_IMAGEN_MIN * factor or factor >= 2.5:
-                break
-            factor = round(factor + 0.05, 2)
-        lado = int(max(TAM_IMAGEN_MIN * factor, min(TAM_IMAGEN_MAX * factor, libre, grande.width - 60)))
-        _CACHE_PLAN[clave] = (factor, lado)
-    return _CACHE_PLAN[clave]
+    tamano_ficha = (rect.width, rect.height)
+    if tamano_ficha in _CACHE_PLAN:
+        return _CACHE_PLAN[tamano_ficha]
+
+    factor = 1.0
+    while True:
+        # Rectángulo ampliado "factor" veces (con factor 1.0 es igual a rect)
+        rect_ampliado = pygame.Rect(0, 0, round(rect.width * factor), round(rect.height * factor))
+
+        # Altura del texto más largo entre todos los pokémons
+        alto_texto_maximo = 0
+        for pokemon in LISTA_POKEMONS:
+            alto_texto = _texto_de_la_ficha(None, rect_ampliado, pokemon, 0, None, False)
+            if alto_texto > alto_texto_maximo:
+                alto_texto_maximo = alto_texto
+
+        espacio_libre = rect_ampliado.height - MARGEN_SUP - SEP_IMAGEN - alto_texto_maximo - MARGEN_INF
+        cabe = espacio_libre >= TAM_IMAGEN_MIN * factor
+        if cabe or factor >= FACTOR_MAXIMO:
+            break
+        factor = round(factor + PASO_FACTOR, 2)
+
+    # Lado de la imagen: lo que sobra, sin pasar del máximo, del ancho de la ficha ni quedar menor que el mínimo
+    lado = min(TAM_IMAGEN_MAX * factor, espacio_libre, rect_ampliado.width - 60)
+    lado = int(max(TAM_IMAGEN_MIN * factor, lado))
+    _CACHE_PLAN[tamano_ficha] = (factor, lado)
+    return _CACHE_PLAN[tamano_ficha]
 
 
 # Imagen del pokémon más todo su texto, dibujados sobre "superficie" dentro de rect
-def _dibujar_contenido(superficie, rect, nombre, datos, color_tipo, lado):
-    imagen = obtener_pokemon(nombre, "frente", (lado, lado))
+def _dibujar_contenido(superficie, rect, pokemon, color_tipo, lado):
+    imagen = obtener_pokemon(pokemon.nombre, "frente", (lado, lado))
     if imagen:
         superficie.blit(imagen, imagen.get_rect(midtop=(rect.centerx, rect.y + MARGEN_SUP)))
-    _contenido(superficie, rect, nombre, datos, rect.y + MARGEN_SUP + lado + SEP_IMAGEN, color_tipo)
+    y_texto = rect.y + MARGEN_SUP + lado + SEP_IMAGEN
+    _texto_de_la_ficha(superficie, rect, pokemon, y_texto, color_tipo, True)
 
 
 # Dibuja la ficha completa del pokémon dentro de rect: fondo, borde del color de su tipo,
 # imagen, nombre, tipo, HP, estadísticas con barra, descripción y habilidades
-def dibujar_ficha(pantalla, rect, nombre):
-    datos = CATALOGO_POKEMONS[nombre]
-    color_tipo = COLORES_TIPO.get(datos["tipo"].upper(), AZUL_DS)
+def dibujar_ficha(pantalla, rect, pokemon):
+    color_tipo = COLORES_TIPO.get(pokemon.tipo.upper(), AZUL_DS)
     pygame.draw.rect(pantalla, (40, 45, 65), rect, border_radius=15)
     pygame.draw.rect(pantalla, color_tipo, rect, 4, border_radius=15)
 
     factor, lado = _plan(rect)
+
+    # Caso normal: la ficha cabe a tamaño real y se dibuja directamente en la pantalla
     if factor == 1.0:
-        _dibujar_contenido(pantalla, rect, nombre, datos, color_tipo, lado)
+        _dibujar_contenido(pantalla, rect, pokemon, color_tipo, lado)
         return
-    # No cabe a tamaño normal: se dibuja en un lienzo mayor y se reduce (una sola vez; después sale de la caché)
-    clave = (nombre, rect.width, rect.height)
+
+    # No cabe a tamaño normal: se dibuja en un lienzo mayor y se reduce.
+    # Esto solo se hace la primera vez; después la imagen reducida sale de la caché
+    clave = (pokemon.nombre, rect.width, rect.height)
     if clave not in _CACHE_FICHAS:
-        ancho, alto = round(rect.width * factor), round(rect.height * factor)
-        lienzo = pygame.Surface((ancho, alto), pygame.SRCALPHA)
-        _dibujar_contenido(lienzo, pygame.Rect(0, 0, ancho, alto), nombre, datos, color_tipo, lado)
+        ancho_lienzo = round(rect.width * factor)
+        alto_lienzo = round(rect.height * factor)
+        lienzo = pygame.Surface((ancho_lienzo, alto_lienzo), pygame.SRCALPHA)
+        _dibujar_contenido(lienzo, pygame.Rect(0, 0, ancho_lienzo, alto_lienzo), pokemon, color_tipo, lado)
         _CACHE_FICHAS[clave] = pygame.transform.smoothscale(lienzo, (rect.width, rect.height))
     pantalla.blit(_CACHE_FICHAS[clave], (rect.x, rect.y))

@@ -1,16 +1,11 @@
 # ----------------- POKÉDEX (misma cuadrícula que la selección) -----------------
-import pygame
-
-from config import (
-    BLANCO, COLORES_TIPO, FUENTE_CHICA, FUENTE_GRANDE
-)
-from .utilidades import pos_virtual, dibujar_resalte
-from .recursos import obtener_pokemon
+from config import BLANCO, FUENTE_GRANDE
+from .utilidades import pos_virtual
 from .ficha import dibujar_ficha
-from .seleccion import EscenaSeleccion, ORIGEN_SEL, CELDA_SEL, FILAS_VISIBLES_SEL, RECT_PANEL_SEL, TAM_POKEMON_CELDA
+from .seleccion import EscenaSeleccion, RECT_PANEL_SEL
 
 
-# Pokédex: reutiliza la cuadrícula de la selección (flechas, mouse y rueda) pero sin elegir equipo.
+# Pokédex: hereda de EscenaSeleccion, así reutiliza la cuadrícula (flechas, mouse y rueda) pero sin elegir equipo.
 # El panel de la derecha muestra la ficha completa del pokémon resaltado.
 class EscenaPokedex(EscenaSeleccion):
 
@@ -29,28 +24,17 @@ class EscenaPokedex(EscenaSeleccion):
                 return "ver"
         return None
 
+    # Aquí no hay equipo, así que solo se resalta la celda con el foco
+    # (sobrescribe el método de EscenaSeleccion, que también resalta los elegidos)
+    def _esta_resaltada(self, i):
+        return i == self.idx
+
     def dibujar(self, pantalla):
         pantalla.fill((25, 28, 40))
         pantalla.blit(FUENTE_GRANDE.render("POKÉDEX", True, BLANCO), (60, 30))
 
-        # Cuadrícula (igual que en la selección, sin insignias de equipo)
-        pantalla.set_clip(pygame.Rect(0, ORIGEN_SEL[1] - 12, 1350, FILAS_VISIBLES_SEL * CELDA_SEL[1] + 12))
-        for i, nombre in enumerate(self.lista):
-            if not self._visible(i):
-                continue
-            rect = self._rect(i)
-            resaltado = (i == self.idx)
-            pygame.draw.rect(pantalla, (55, 65, 100) if resaltado else (35, 42, 60), rect, border_radius=12)
-            pygame.draw.rect(pantalla, COLORES_TIPO.get(self.tipos[i], (70, 85, 120)), rect,
-                             4 if resaltado else 2, border_radius=12)
-            if resaltado:
-                dibujar_resalte(pantalla, rect)
-            imagen = obtener_pokemon(nombre, "frente", TAM_POKEMON_CELDA)
-            if imagen:
-                pantalla.blit(imagen, imagen.get_rect(midtop=(rect.centerx, rect.y + 8)))
-            txt = FUENTE_CHICA.render(nombre.capitalize(), True, BLANCO)
-            pantalla.blit(txt, txt.get_rect(center=(rect.centerx, rect.bottom - 22)))
-        pantalla.set_clip(None)
+        # La cuadrícula se dibuja con el método heredado de EscenaSeleccion
+        self._dibujar_cuadricula(pantalla)
 
         # Panel con la ficha del pokémon resaltado (la misma que se ve en las estadísticas del equipo)
         dibujar_ficha(pantalla, RECT_PANEL_SEL, self.lista[self.idx])

@@ -75,7 +75,7 @@ def aplicar_accion(accion, combate, modo_juego, escena):
             # Si la habilidad no está disponible (el motor retorna None) no se anima nada: se avisa y se vuelve al menú principal
             habilidad = combate.habilidad_para_jugador(idx)
             if habilidad is None:
-                # El motor explica el motivo: sin PP, energía insuficiente (habilidad fuerte) o escudo ya activo
+                # El motor explica el motivo: sin PP o escudo ya activo
                 combate.mensaje = combate.mensaje_no_disponible(idx)
                 combate.sub_menu = "principal"
                 return
@@ -83,7 +83,7 @@ def aplicar_accion(accion, combate, modo_juego, escena):
             # lambda: se pasa una función como argumento para ejecutarla al impactar
             # Se anima la habilidad y el motor aplica el daño justo al impactar
             escena.lanzar_habilidad("jugador", habilidad, lambda: combate.ejecutar_turno(idx),
-                                    f"¡{combate.nombre_jugador.capitalize()} usó {habilidad[0]}!")
+                                    f"¡{combate.pokemon_jugador.nombre.capitalize()} usó {habilidad[0]}!")
         # Cambia el Pokémon activo del jugador
         elif tipo == "pokemon":
             combate.cambiar_pokemon_jugador(idx)
@@ -427,7 +427,7 @@ def main():
                         habilidad_ia = combate.elegir_habilidad_ia()
                         escena_combate.lanzar_habilidad(
                             "ia", habilidad_ia, lambda elegida=habilidad_ia: combate.turno_ia(elegida),
-                            f"¡{combate.nombre_ia.capitalize()} rival usó {habilidad_ia[0]}!")
+                            f"¡{combate.pokemon_ia.nombre.capitalize()} rival usó {habilidad_ia[0]}!")
                         retraso_ia = 0
                 escena_combate.dibujar(pantalla)
 
