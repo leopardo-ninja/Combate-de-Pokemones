@@ -131,7 +131,27 @@ def pantalon_a_negro(sup, desde=0.55):
                 sup.set_at((x, y), (v, v, v + 4))
 
 
-def importar(entrada, direcciones, colores=48, elegidos=None, W=W, H=H, completar=None, pantalon_negro=False):
+def centrar_cabeza_y_pies(sup):
+    """Alinea el centroide horizontal del tercio superior (cabeza) en W//2 y apoya los pies en H-1."""
+    w, h = sup.get_size()
+    bbox = sup.get_bounding_rect()
+    if bbox.width == 0 or bbox.height == 0:
+        return sup
+    xs_cabeza = []
+    limite_cabeza = bbox.top + max(1, bbox.height // 3)
+    for y in range(bbox.top, limite_cabeza):
+        for x in range(bbox.left, bbox.right):
+            if sup.get_at((x, y)).a >= 128:
+                xs_cabeza.append(x)
+    centro_x = (sum(xs_cabeza) // len(xs_cabeza)) if xs_cabeza else bbox.centerx
+    dx = (w // 2) - centro_x
+    dy = (h - 1) - (bbox.bottom - 1)
+    nuevo = pygame.Surface((w, h), pygame.SRCALPHA)
+    nuevo.blit(sup, (dx, dy))
+    return nuevo
+
+
+def importar(entrada, direcciones, colores=48, elegidos=None, W=W, H=H, completar=None, pantalon_negro=False, centrar_cabeza=False):
     imagen = pygame.image.load(entrada)
     sup = quitar_fondo(imagen)
     filas = agrupar_en_filas(buscar_figuras(sup))
@@ -187,6 +207,9 @@ def importar(entrada, direcciones, colores=48, elegidos=None, W=W, H=H, completa
         for lista in sups.values():
             for sup_cuadro in lista:
                 pantalon_a_negro(sup_cuadro)
+    if centrar_cabeza:
+        for d in list(sups.keys()):
+            sups[d] = [centrar_cabeza_y_pies(s) for s in sups[d]]
     if "derecha" not in sups and "izquierda" in sups:
         sups["derecha"] = [pygame.transform.flip(s, True, False) for s in sups["izquierda"]]
     if "izquierda" not in sups and "derecha" in sups:
@@ -217,6 +240,7 @@ def main():
     ap.add_argument("--cuadros", nargs="+", help="ej. abajo=1.1,1.2,1.3 izquierda=2.1,2.2,3.2")
     ap.add_argument("--completar-con", help="hoja de donde sacar las direcciones que falten")
     ap.add_argument("--pantalon-negro", action="store_true", help="pasa a negro el pantalón azul")
+    ap.add_argument("--centrar-cabeza", action="store_true", help="estabiliza eje X de la cabeza y apoya pies en la base")
     ap.add_argument("--colores", type=int, default=48)
     ap.add_argument("--ancho", type=int, default=W, help="ancho de cada cuadro (por defecto 64)")
     ap.add_argument("--alto", type=int, default=H, help="alto de cada cuadro (por defecto 96)")
@@ -231,7 +255,7 @@ def main():
             d, lista = item.split("=")
             elegidos[d] = [tuple(int(n) for n in fc.split(".")) for fc in lista.split(",")]
     hoja, filas = importar(args.entrada, direcciones, args.colores, elegidos, args.ancho, args.alto,
-                           args.completar_con, args.pantalon_negro)
+                           args.completar_con, args.pantalon_negro, args.centrar_cabeza)
     print("Figuras encontradas por fila:", [len(f) for f in filas])
     pygame.image.save(hoja, args.salida)
     print(f"Guardado {args.salida}")
