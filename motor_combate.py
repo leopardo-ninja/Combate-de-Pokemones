@@ -58,7 +58,6 @@ RATIO_MAX = 1.35     # ...ni sube de este valor (uno de defensa muy baja no reci
 # ----------------- PP: USOS DE CADA HABILIDAD (se pueden cambiar para equilibrar el juego) -----------------
 # ===== TEMA: Expresiones y operadores (Clase 3) =====
 # Constantes numéricas: cuántos usos por combate tiene cada tipo de habilidad y desde qué potencia cuenta como media o fuerte
-PP_ESTADO = 3          # Habilidades de Estado (ahora son el Escudo): pocos usos
 PP_BASICO = 30         # Ataques sencillos (potencia baja): muchos usos, son el "salvavidas"
 PP_MEDIO = 15          # Ataques intermedios
 PP_FUERTE = 5          # Ataques fuertes: pocos usos, hay que decidir cuándo gastarlos
@@ -71,17 +70,11 @@ POTENCIA_FUERTE = 100  # Desde esta potencia el ataque cuenta como fuerte
 PRECISION_BASICO = 95
 PRECISION_MEDIO = 90
 PRECISION_FUERTE = 80
-PRECISION_ESTADO = 100
 ESQUIVA_POR_VELOCIDAD = 0.15   # Puntos de esquiva por cada punto de velocidad que el defensor le saca al atacante
 ESQUIVA_MAX = 15               # Tope de esquiva por velocidad (en puntos porcentuales)
 
-# ----------------- ESCUDO (las habilidades de Estado) -----------------
+# ----------------- RIVAL (inteligencia artificial) -----------------
 # ===== TEMA: Expresiones y operadores (Clase 3) =====
-# El Escudo bloquea el siguiente ataque que reciba el Pokémon y lo cura un poco, más si está en estado crítico
-ESCUDO_CURA = 0.10            # Cura normal: % de la vida máxima
-ESCUDO_CURA_CRITICO = 0.25    # Cura si está en estado crítico: % de la vida máxima
-UMBRAL_CRITICO = 0.30         # Estado crítico: vida por debajo de este % de la vida máxima
-IA_UMBRAL_ESCUDO = 0.50       # El rival solo usa el Escudo cuando le queda este % de vida o menos
 IA_PROB_FUERTE = 0.30         # Probabilidad de que el rival use la habilidad fuerte cuando le quedan PP (baja para que no gaste los 5 usos de golpe)
 
 # ===== TEMA: Tuplas (Clase 11) =====
@@ -90,21 +83,18 @@ FORCEJEO = ("Forcejeo", 50, "Normal")
 
 
 # ===== TEMA: Funciones (Clase 7) + Algoritmos: pre y post condiciones (Clase 2) =====
-# Entrada: la tupla de una habilidad. Salida (post-condición): True solo si es un ataque (no de Estado) con potencia desde POTENCIA_FUERTE
+# Entrada: la tupla de una habilidad. Salida (post-condición): True solo si su potencia es desde POTENCIA_FUERTE
 # Dice si una habilidad es la "fuerte" (la de más potencia y menos PP)
 def es_fuerte(habilidad):
     nombre_habilidad, potencia, tipo_habilidad = habilidad
-    return tipo_habilidad != "Estado" and potencia >= POTENCIA_FUERTE
+    return potencia >= POTENCIA_FUERTE
 
 
 # ===== TEMA: Funciones (Clase 7) + Condicionales (Clase 4) + Algoritmos: pre y post condiciones (Clase 2) =====
 # Entrada: la tupla de una habilidad. Salida (post-condición): un entero > 0; los if con return van de la más específica a la más general
-# Devuelve los PP (usos por combate) de una habilidad según su tipo y su potencia
+# Devuelve los PP (usos por combate) de una habilidad según su potencia
 def calcular_pp(habilidad):
     nombre_habilidad, potencia, tipo_habilidad = habilidad
-    # Las de Estado tienen potencia 0, por eso se revisan primero
-    if tipo_habilidad == "Estado":
-        return PP_ESTADO
     if potencia >= POTENCIA_FUERTE:
         return PP_FUERTE
     if potencia >= POTENCIA_MEDIA:
@@ -114,11 +104,9 @@ def calcular_pp(habilidad):
 
 # ===== TEMA: Funciones (Clase 7) + Condicionales (Clase 4) + Algoritmos: pre y post condiciones (Clase 2) =====
 # Entrada: la tupla de una habilidad. Salida (post-condición): un porcentaje entre 0 y 100
-# Devuelve el porcentaje base de acierto de una habilidad según su tipo y su potencia
+# Devuelve el porcentaje base de acierto de una habilidad según su potencia
 def calcular_precision(habilidad):
     nombre_habilidad, potencia, tipo_habilidad = habilidad
-    if tipo_habilidad == "Estado":
-        return PRECISION_ESTADO
     if potencia >= POTENCIA_FUERTE:
         return PRECISION_FUERTE
     if potencia >= POTENCIA_MEDIA:
@@ -144,12 +132,6 @@ def calcular_prob_acierto(atacante, defensor, habilidad):
 # Devuelve (daño, multiplicador de tipos)
 def calcular_daño(atacante, defensor, habilidad):
     nombre_habilidad, potencia, tipo_habilidad = habilidad
-
-    # ===== TEMA: Condicionales (Clase 4) =====
-    # return anticipado: si es de Estado el daño es 0
-    # Las habilidades de Estado no hacen daño
-    if tipo_habilidad == "Estado":
-        return 0, 1.0
 
     multiplicador = calcular_multiplicador(tipo_habilidad, defensor.tipo)
 
@@ -217,7 +199,7 @@ class Combate:
         self.idx_activo_ia = 0
 
         # ===== TEMA: POO (Clase 16) + Listas (Clase 11) + Bucles (Clase 4) =====
-        # Cada Pokémon guarda su propio estado (vida, PP y escudo): aquí se deja listo para empezar.
+        # Cada Pokémon guarda su propio estado (vida y PP): aquí se deja listo para empezar.
         # Los PP salen de una lista con un valor por habilidad (misma posición que en su lista 'habilidades'); se crea con una comprensión
         for pokemon in self.equipo_jugador + self.equipo_ia:
             pokemon.preparar_para_combate([calcular_pp(habilidad) for habilidad in pokemon.habilidades])
@@ -250,23 +232,19 @@ class Combate:
         return self.pokemon_ia
 
     # ===== TEMA: Listas (Clase 11) + Bucles (Clase 4) + Condicionales (Clase 4) =====
-    # Retorna una lista de índices (posiciones en la lista de 4 habilidades); for + range, append y varias condiciones
-    # Índices de las habilidades que el bando puede usar ahora: las que tienen PP y el Escudo solo si no lo tiene ya activo
+    # Retorna una lista de índices (posiciones en la lista de habilidades); for + range y append
+    # Índices de las habilidades que el bando puede usar ahora: las que todavía tienen PP
     def indices_usables(self, bando):
         pokemon = self.pokemon_de(bando)
         usables = []
         for indice in range(len(pokemon.habilidades)):
-            habilidad = pokemon.habilidades[indice]
-            if habilidad[2] == "Estado":
-                if pokemon.pp[indice] > 0 and not pokemon.escudo:
-                    usables.append(indice)
-            elif pokemon.pp[indice] > 0:
+            if pokemon.pp[indice] > 0:
                 usables.append(indice)
         return usables
 
     # ===== TEMA: Funciones (Clase 7) + Condicionales (Clase 4) + Listas (Clase 11) =====
     # Retorna la tupla de la habilidad, FORCEJEO si no se puede usar ninguna o None si esa habilidad no está disponible
-    # Decide qué habilidad usa el jugador (indice_habilidad es su posición en la lista de 4 habilidades)
+    # Decide qué habilidad usa el jugador (indice_habilidad es su posición en la lista de habilidades)
     def habilidad_para_jugador(self, indice_habilidad):
         usables = self.indices_usables("jugador")
         # Sin ninguna opción se usa Forcejeo, así el combate nunca se queda trabado
@@ -275,7 +253,7 @@ class Combate:
         # Esa habilidad se puede usar: se devuelve su tupla (nombre, potencia, tipo)
         if indice_habilidad in usables:
             return self.pokemon_jugador.habilidades[indice_habilidad]
-        # No está disponible (sin PP o ya hay escudo)
+        # No está disponible (sin PP)
         return None
 
     # ===== TEMA: Funciones (Clase 7) + Condicionales (Clase 4) =====
@@ -283,30 +261,17 @@ class Combate:
     def mensaje_no_disponible(self, indice_habilidad):
         pokemon = self.pokemon_jugador
         habilidad = pokemon.habilidades[indice_habilidad]
-        if habilidad[2] == "Estado" and pokemon.escudo:
-            return f"¡{pokemon.nombre.capitalize()} ya tiene el escudo activo!"
         return f"¡No quedan PP en {habilidad[0]}!"
 
     # ===== TEMA: Listas (Clase 11) + Funciones (Clase 7) =====
-    # Lista con las habilidades usables; random.choice elige una. El rival a veces elige la fuerte (si le quedan PP) y solo usa el Escudo con poca vida
+    # Lista con las habilidades usables; random.choice elige una. El rival a veces elige la fuerte (si le quedan PP)
     # El rival elige entre las habilidades que puede usar (Forcejeo si no puede ninguna)
     def elegir_habilidad_ia(self):
         usables = self.indices_usables("ia")
         if not usables:
             return FORCEJEO
         habilidades = self.pokemon_ia.habilidades
-        opciones = []
-        for indice in usables:
-            habilidad = habilidades[indice]
-            if habilidad[2] == "Estado":
-                # El Escudo solo tiene sentido con la vida baja
-                if self.pokemon_ia.hp_actual <= self.pokemon_ia.hp * IA_UMBRAL_ESCUDO:
-                    opciones.append(habilidad)
-            else:
-                opciones.append(habilidad)
-        # Si el filtro dejó la lista vacía (solo quedaba el Escudo), se usa lo que haya
-        if not opciones:
-            opciones = [habilidades[indice] for indice in usables]
+        opciones = [habilidades[indice] for indice in usables]
         # Con la fuerte disponible la usa con probabilidad IA_PROB_FUERTE (no siempre, para no ser predecible)
         fuertes = [habilidad for habilidad in opciones if es_fuerte(habilidad)]
         if fuertes and random.random() < IA_PROB_FUERTE:
@@ -314,7 +279,7 @@ class Combate:
         return random.choice(opciones)
 
     # ===== TEMA: Funciones (Clase 7) + Condicionales (Clase 4) + Diccionarios (Clase 11) =====
-    # Aplica una habilidad de "bando" ("jugador" o "ia") sobre el otro: PP, escudo, acierto, daño y mensajes.
+    # Aplica una habilidad de "bando" ("jugador" o "ia") sobre el otro: PP, acierto, daño y mensajes.
     # La usan ejecutar_turno y turno_ia, así esta lógica está solo aquí. No cambia el turno: de eso se encargan ellas
     def aplicar_habilidad(self, bando, habilidad):
         nombre_habilidad, potencia, tipo_habilidad = habilidad
@@ -337,59 +302,39 @@ class Combate:
             posicion = atacante.habilidades.index(habilidad)
             atacante.pp[posicion] = max(0, atacante.pp[posicion] - 1)
 
-        # ===== TEMA: Condicionales (Clase 4) + Expresiones y operadores (Clase 3) =====
-        # Habilidad de Estado = Escudo: bloquea el siguiente ataque recibido y cura (más si está en estado crítico)
-        if tipo_habilidad == "Estado":
-            if atacante.hp_actual <= atacante.hp * UMBRAL_CRITICO:
-                cura = int(atacante.hp * ESCUDO_CURA_CRITICO)
+        # ===== TEMA: Condicionales (Clase 4) + Funciones (Clase 7) =====
+        # random.random() da un número entre 0 y 1; si el "dado" (0-100) cae en o por encima de la probabilidad, el ataque falla
+        prob_acierto, esquiva = calcular_prob_acierto(atacante, defensor, habilidad)
+        if random.random() * 100 >= prob_acierto:
+            self.eventos.append(("fallo", rival, 0, 1.0))
+            if esquiva > 0:
+                self.mensaje = f"¡{etiqueta_atacante} usó {nombre_habilidad}! ¡{etiqueta_defensor} lo esquivó!"
             else:
-                cura = int(atacante.hp * ESCUDO_CURA)
-            # min() evita pasar de la vida máxima; la cura real puede ser menor que la calculada
-            cura_real = min(cura, atacante.hp - atacante.hp_actual)
-            atacante.hp_actual = atacante.hp_actual + cura_real
-            atacante.escudo = True
-            if cura_real > 0:
-                self.eventos.append(("curar", bando, cura_real, 1.0))
-            self.mensaje = f"¡{etiqueta_atacante} usó {nombre_habilidad}! Se protege con un escudo y recupera {cura_real} HP."
+                self.mensaje = f"¡{etiqueta_atacante} usó {nombre_habilidad}, pero falló!"
         else:
-            # ===== TEMA: Condicionales (Clase 4) + Funciones (Clase 7) =====
-            # random.random() da un número entre 0 y 1; si el "dado" (0-100) cae en o por encima de la probabilidad, el ataque falla
-            prob_acierto, esquiva = calcular_prob_acierto(atacante, defensor, habilidad)
-            if random.random() * 100 >= prob_acierto:
-                self.eventos.append(("fallo", rival, 0, 1.0))
-                if esquiva > 0:
-                    self.mensaje = f"¡{etiqueta_atacante} usó {nombre_habilidad}! ¡{etiqueta_defensor} lo esquivó!"
-                else:
-                    self.mensaje = f"¡{etiqueta_atacante} usó {nombre_habilidad}, pero falló!"
-            # Si el defensor tenía el Escudo activo, bloquea el golpe y el escudo se gasta
-            elif defensor.escudo:
-                defensor.escudo = False
-                self.eventos.append(("escudo", rival, 0, 1.0))
-                self.mensaje = f"¡{etiqueta_atacante} usó {nombre_habilidad}! ¡El escudo de {etiqueta_defensor} bloqueó el ataque!"
-            else:
-                # El daño depende de la potencia, las estadísticas, el tipo y el tope (ver calcular_daño). La vida nunca baja de 0
-                daño, multiplicador = calcular_daño(atacante, defensor, habilidad)
-                defensor.hp_actual = max(0, defensor.hp_actual - daño)
+            # El daño depende de la potencia, las estadísticas, el tipo y el tope (ver calcular_daño). La vida nunca baja de 0
+            daño, multiplicador = calcular_daño(atacante, defensor, habilidad)
+            defensor.hp_actual = max(0, defensor.hp_actual - daño)
 
-                # Avisa a la interfaz para que anime el daño (parpadeo, texto flotante y sonido)
-                self.eventos.append(("daño", rival, daño, multiplicador))
+            # Avisa a la interfaz para que anime el daño (parpadeo, texto flotante y sonido)
+            self.eventos.append(("daño", rival, daño, multiplicador))
 
-                # ===== TEMA: Condicionales (Clase 4) =====
-                # if/elif/elif con comparación de floats
-                # Texto extra del mensaje según la eficacia del ataque
-                info_mult = ""
-                if multiplicador == 2.0:
-                    info_mult = " ¡Es muy eficaz!"
-                elif multiplicador == 0.5:
-                    info_mult = " No es muy eficaz..."
-                elif multiplicador == 0.0:
-                    info_mult = " ¡No afecta!"
+            # ===== TEMA: Condicionales (Clase 4) =====
+            # if/elif/elif con comparación de floats
+            # Texto extra del mensaje según la eficacia del ataque
+            info_mult = ""
+            if multiplicador == 2.0:
+                info_mult = " ¡Es muy eficaz!"
+            elif multiplicador == 0.5:
+                info_mult = " No es muy eficaz..."
+            elif multiplicador == 0.0:
+                info_mult = " ¡No afecta!"
 
-                self.mensaje = f"¡{etiqueta_atacante} usó {nombre_habilidad}! Hizo {daño}.{info_mult}"
+            self.mensaje = f"¡{etiqueta_atacante} usó {nombre_habilidad}! Hizo {daño}.{info_mult}"
 
     # ===== TEMA: Funciones (Clase 7) + Condicionales (Clase 4) =====
     # if/else anidados; la tupla habilidad se desempaqueta
-    # Ejecuta la habilidad del jugador (indice_habilidad es su posición en la lista de 4 habilidades)
+    # Ejecuta la habilidad del jugador (indice_habilidad es su posición en la lista de habilidades)
     def ejecutar_turno(self, indice_habilidad):
         # ===== TEMA: Algoritmos: pre y post condiciones (Clase 2) =====
         # Pre-condición: si no es el turno del jugador, la función no hace nada (return)
@@ -403,7 +348,7 @@ class Combate:
         if habilidad is None:
             return
 
-        # Gasta PP, comprueba si acierta, el escudo del rival y aplica el daño (todo en aplicar_habilidad)
+        # Gasta PP, comprueba si acierta y aplica el daño (todo en aplicar_habilidad)
         self.aplicar_habilidad("jugador", habilidad)
 
         # ===== TEMA: Condicionales (Clase 4) + Listas (Clase 11) =====
@@ -444,8 +389,7 @@ class Combate:
             self.sub_menu = "principal"
             return
 
-        # El escudo del que sale se pierde (su vida, PP y energía se quedan guardados en el propio Pokémon) y se carga el nuevo
-        self.pokemon_jugador.escudo = False
+        # La vida y los PP del que sale se quedan guardados en el propio Pokémon; se carga el nuevo
         self.idx_activo_jugador = nuevo_indice
         self.cargar_pokemons_activos()
         self.mensaje = f"¡Adelante, {self.pokemon_jugador.nombre.capitalize()}!"
@@ -465,7 +409,7 @@ class Combate:
         if habilidad is None:
             habilidad = self.elegir_habilidad_ia()
 
-        # Misma lógica que el jugador (PP, acierto, escudo y daño), pero con el bando "ia"
+        # Misma lógica que el jugador (PP, acierto y daño), pero con el bando "ia"
         self.aplicar_habilidad("ia", habilidad)
 
         # ===== TEMA: Bucles (Clase 4) + Listas (Clase 11) =====

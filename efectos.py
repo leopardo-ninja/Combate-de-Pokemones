@@ -448,7 +448,7 @@ def construir(nombre, tipo, atacante):
         return contacto(origen, destino, (), sacude=10)
     if nombre in ("Patada",):
         return contacto(origen, destino, (), sacude=12)
-    if nombre in ("Arañazo", "Acuchillar") and tipo != "Estado":
+    if nombre in ("Arañazo", "Acuchillar"):
         return contacto(origen, destino, (), extra=[Tajo(destino, 6)], sacude=6)
     if nombre == "Ataque Rápido":
         # El atacante se mueve rápido de izquierda a derecha y, al terminar, estalla la estrella en el rival
@@ -520,13 +520,15 @@ def construir(nombre, tipo, atacante):
                               Flash(llegada, 12, (255, 140, 50), 110)], "impacto": llegada, "sacude": 16}
 
     # ---------- AGUA ----------
-    if nombre == "Pistola Agua":
+    if nombre in ("Pistola Agua", "Ácido"):
         # Chorro con los fotogramas de la hoja: pistola0..3 en vuelo y pistola4 al impactar.
         # La imagen apunta hacia arriba-derecha; cuando dispara el rival se gira 180 grados.
+        # Ácido usa el mismo chorro pero teñido de morado (el mismo color que Picotazo Veneno)
+        tinte_chorro = (180, 85, 220) if nombre == "Ácido" else None
         giro = 0 if atacante == "jugador" else 180
         en_vuelo = tuple(f"pistola{i}" for i in range(4))
-        elementos = [Particula(en_vuelo, k * 5, 16, punto_salida, destino, escala=3, frames_por_cuadro=3, angulo=giro) for k in range(3)]
-        elementos.append(Particula(("pistola4",), 16, 18, destino, destino, escala=3, escala_fin=4, angulo=giro, alpha_fin=0))
+        elementos = [Particula(en_vuelo, k * 5, 16, punto_salida, destino, escala=3, frames_por_cuadro=3, angulo=giro, tinte=tinte_chorro) for k in range(3)]
+        elementos.append(Particula(("pistola4",), 16, 18, destino, destino, escala=3, escala_fin=4, angulo=giro, alpha_fin=0, tinte=tinte_chorro))
         return {"elementos": elementos, "impacto": 16, "sacude": 6}
     if nombre == "Burbuja":
         return proyectil(punto_salida, destino, (22, 19, 112, 18), cantidad=6, escala=3, duracion=34, separacion_frames=6, altura_arco=40, spread=40, ids_impacto=(9,), escala_impacto=3, frames_por_cuadro=8)
@@ -670,21 +672,6 @@ def construir(nombre, tipo, atacante):
         return {"elementos": [Anillo(destino, k * 7, 30, 20, 195, (115, 130, 255), 11) for k in range(3)] +
                               [Flash(8, 14, (130, 140, 255), 100)],
                 "impacto": 14, "sacude": 12}
-
-    # ===== TEMA: Condicionales (Clase 4) + Listas (Clase 11) =====
-    # if + return anticipado; lista por comprensión con for/range y random.randint
-    # ---------- ESTADO = POCIÓN + ESCUDO (siempre sobre quien la usa) ----------
-    # Todas las habilidades de Estado son la misma: el Pokémon se cura y se protege con un escudo.
-    # Por eso TODAS dibujan el efecto sobre el atacante (origen) y ninguna sobre el rival (destino),
-    # sin importar si antes eran de "ataque" (bajaban una estadística del rival) o de "defensa"
-    if tipo == "Estado":
-        # Partículas de curación que suben alrededor del atacante (las mismas de Recuperación/Drenadoras)
-        curacion = [Particula((200, 201, 202, 203), k * 4, 34, (origen[0] + random.randint(-110, 110), origen[1] + 110),
-                              (origen[0] + random.randint(-110, 110), origen[1] - 130), escala=4, frames_por_cuadro=3, alpha_fin=0) for k in range(8)]
-        # Dos anillos que se expanden desde el atacante: el escudo
-        escudo = [Anillo(origen, 4, 30, 50, 170, (120, 200, 255), 8), Anillo(origen, 12, 30, 50, 190, (180, 230, 255), 5)]
-        # impacto = frame en el que el motor aplica la cura (el texto "+N HP" sale sobre el atacante)
-        return {"elementos": curacion + escudo, "impacto": 10}
 
     # ===== TEMA: Diccionarios (Clase 11) + Tuplas (Clase 11) =====
     # .get() con valor por defecto y desempaquetado de tupla

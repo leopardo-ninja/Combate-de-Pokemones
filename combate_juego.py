@@ -75,7 +75,7 @@ def aplicar_accion(accion, combate, modo_juego, escena):
             # Si la habilidad no está disponible (el motor retorna None) no se anima nada: se avisa y se vuelve al menú principal
             habilidad = combate.habilidad_para_jugador(idx)
             if habilidad is None:
-                # El motor explica el motivo: sin PP o escudo ya activo
+                # El motor explica el motivo: sin PP
                 combate.mensaje = combate.mensaje_no_disponible(idx)
                 combate.sub_menu = "principal"
                 return
