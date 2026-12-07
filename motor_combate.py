@@ -81,6 +81,97 @@ IA_PROB_FUERTE = 0.30         # Probabilidad de que el rival use la habilidad fu
 # Habilidad de emergencia: igual que las demás es una tupla (nombre, potencia, tipo). No tiene PP y se usa cuando no queda ninguna opción
 FORCEJEO = ("Forcejeo", 50, "Normal")
 
+# ===== TEMA: Diccionarios (Clase 11) + Listas (Clase 11) =====
+# Efecto de cada ataque de estado: "estado" (el que causa) y "prob" (% de que ocurra), "etapas" (cuánto sube o baja una estadística),
+# "objetivo" ("propio" = lo recibe quien lo usa; si no aparece lo recibe el rival) y "precision" (% de acierto propio del ataque).
+# Los ataques que no aparecen aquí funcionan como siempre
+EFECTOS_HABILIDAD = {
+    "Polvo Veneno": {"estado": "envenenado", "prob": 100, "precision": 75},
+    "Fuego Fatuo": {"estado": "quemado", "prob": 100, "precision": 85},
+    "Onda Trueno": {"estado": "paralizado", "prob": 100, "precision": 90},
+    "Hipnosis": {"estado": "dormido", "prob": 100, "precision": 60},
+    "Rayo Confuso": {"estado": "confuso", "prob": 100, "precision": 100},
+    "Drenadoras": {"estado": "drenado", "prob": 100, "precision": 90},
+    "Torbellino": {"estado": "atrapado", "prob": 100, "precision": 85},
+    "Puño Hielo": {"estado": "congelado", "prob": 10, "precision": 100},      # 10 % de congelar, como en el juego original
+    "Puño Dinámico": {"estado": "confuso", "prob": 100, "precision": 50},
+    "Gruñido": {"etapas": {"ataque": -1}, "precision": 100},
+    "Ataque Arena": {"etapas": {"precision": -1}, "precision": 100},
+    "Disparo Demora": {"etapas": {"velocidad": -1}, "precision": 95},
+    "Danza Dragón": {"etapas": {"ataque": 1, "velocidad": 1}, "objetivo": "propio"},
+}
+
+# Los estados principales: un Pokémon solo puede tener uno a la vez (la confusión, las Drenadoras y el torbellino van aparte)
+ESTADOS_PRINCIPALES = ["envenenado", "quemado", "paralizado", "congelado", "dormido"]
+
+# Tipos que no pueden sufrir cada estado (igual que en el juego original)
+INMUNES = {
+    "envenenado": ["Veneno"],
+    "quemado": ["Fuego"],
+    "paralizado": ["Eléctrico"],
+    "congelado": ["Hielo"],
+    "drenado": ["Planta"],
+}
+
+# Frase que se muestra cuando alguien recibe cada estado ({} es el nombre del Pokémon)
+TEXTO_ESTADO = {
+    "envenenado": "¡{} fue envenenado!",
+    "quemado": "¡{} se quemó!",
+    "paralizado": "¡{} está paralizado! Le costará moverse.",
+    "congelado": "¡{} quedó congelado!",
+    "dormido": "¡{} se quedó dormido!",
+    "confuso": "¡{} está confuso!",
+    "drenado": "¡{} fue sembrado con Drenadoras!",
+    "atrapado": "¡{} quedó atrapado en el torbellino!",
+}
+
+# Cuánta vida se pierde en cada turno: 1/8 de la vida máxima con veneno y Drenadoras, 1/16 con quemadura y torbellino
+FRACCION_VENENO = 8
+FRACCION_DRENADORAS = 8
+FRACCION_QUEMADURA = 16
+FRACCION_TORBELLINO = 16
+FRACCION_GOLPE_CONFUSION = 8     # el golpe que se da un Pokémon confuso a sí mismo
+PROB_PARALISIS = 25              # % de turnos en los que un paralizado no puede moverse
+PROB_DESCONGELAR = 20            # % de turnos en los que un congelado se descongela
+PROB_GOLPE_CONFUSION = 50        # % de turnos en los que un confuso se golpea a sí mismo
+ETAPA_MAX = 6                    # las estadísticas suben o bajan como mucho 6 niveles
+PP_ESTADO = 10                   # usos de los ataques de estado (los de potencia 0)
+# Rondas que dura cada estado: 1 = hasta que el afectado termina su siguiente acción (ahí sufre el daño del estado y se le quita).
+# Sube este número para que duren más rondas
+DURACION_ESTADO = 1
+# Frase que se muestra cuando se acaba cada estado ({} es el nombre del Pokémon)
+FIN_ESTADO = {
+    "envenenado": "¡{} ya no está envenenado!",
+    "quemado": "¡{} ya no está quemado!",
+    "paralizado": "¡{} ya no está paralizado!",
+    "congelado": "¡{} se descongeló!",
+    "dormido": "¡{} se despertó!",
+}
+NOMBRE_ETAPA = {"ataque": "el ataque", "velocidad": "la velocidad", "precision": "la precisión"}
+
+
+# ===== TEMA: Funciones (Clase 7) + Condicionales (Clase 4) =====
+# Entrada: el nivel de subida o bajada (de -6 a +6). Salida: por cuánto se multiplica la estadística (ataque o velocidad)
+def multiplicador_etapa(etapa):
+    if etapa >= 0:
+        return (2 + etapa) / 2
+    return 2 / (2 - etapa)
+
+
+# Igual que la anterior pero para la precisión (sube y baja más despacio: -1 deja la precisión en 3/4)
+def multiplicador_precision(etapa):
+    if etapa >= 0:
+        return (3 + etapa) / 3
+    return 3 / (3 - etapa)
+
+
+# Velocidad real de un Pokémon en combate: sus niveles de velocidad y, si está paralizado, la mitad
+def velocidad_efectiva(pokemon):
+    velocidad = pokemon.velocidad * multiplicador_etapa(pokemon.etapas["velocidad"])
+    if pokemon.estado == "paralizado":
+        velocidad = velocidad * 0.5
+    return velocidad
+
 
 # ===== TEMA: Funciones (Clase 7) + Algoritmos: pre y post condiciones (Clase 2) =====
 # Entrada: la tupla de una habilidad. Salida (post-condición): True solo si su potencia es desde POTENCIA_FUERTE
@@ -95,6 +186,8 @@ def es_fuerte(habilidad):
 # Devuelve los PP (usos por combate) de una habilidad según su potencia
 def calcular_pp(habilidad):
     nombre_habilidad, potencia, tipo_habilidad = habilidad
+    if potencia == 0:
+        return PP_ESTADO
     if potencia >= POTENCIA_FUERTE:
         return PP_FUERTE
     if potencia >= POTENCIA_MEDIA:
@@ -107,6 +200,8 @@ def calcular_pp(habilidad):
 # Devuelve el porcentaje base de acierto de una habilidad según su potencia
 def calcular_precision(habilidad):
     nombre_habilidad, potencia, tipo_habilidad = habilidad
+    if nombre_habilidad in EFECTOS_HABILIDAD and "precision" in EFECTOS_HABILIDAD[nombre_habilidad]:
+        return EFECTOS_HABILIDAD[nombre_habilidad]["precision"]
     if potencia >= POTENCIA_FUERTE:
         return PRECISION_FUERTE
     if potencia >= POTENCIA_MEDIA:
@@ -118,9 +213,9 @@ def calcular_precision(habilidad):
 # Retorna dos valores como tupla: (probabilidad de acierto, puntos de esquiva). La esquiva solo aparece si el defensor es más rápido
 # Probabilidad final = precisión de la habilidad - esquiva por velocidad (un defensor veloz esquiva más)
 def calcular_prob_acierto(atacante, defensor, habilidad):
-    precision = calcular_precision(habilidad)
+    precision = calcular_precision(habilidad) * multiplicador_precision(atacante.etapas["precision"])
     # Diferencia de velocidad a favor del defensor; max() evita que sea negativa y min() la limita al tope
-    ventaja_defensor = (defensor.velocidad - atacante.velocidad) * ESQUIVA_POR_VELOCIDAD
+    ventaja_defensor = (velocidad_efectiva(defensor) - velocidad_efectiva(atacante)) * ESQUIVA_POR_VELOCIDAD
     esquiva = min(max(ventaja_defensor, 0), ESQUIVA_MAX)
     return precision - esquiva, esquiva
 
@@ -145,6 +240,8 @@ def calcular_daño(atacante, defensor, habilidad):
         ataque = max(atacante.ataque, atacante.atk_esp)
         defensa = max(defensor.defensa, defensor.def_esp)
 
+    ataque = ataque * multiplicador_etapa(atacante.etapas["ataque"])
+
     # Bono por usar una habilidad del propio tipo
     bono = 1.0
     if tipo_habilidad == atacante.tipo:
@@ -153,6 +250,8 @@ def calcular_daño(atacante, defensor, habilidad):
     # min() y max() mantienen la proporción ataque/defensa entre RATIO_MIN y RATIO_MAX para que las estadísticas extremas no rompan el balance
     proporcion = min(max(ataque / defensa, RATIO_MIN), RATIO_MAX)
     daño = int(potencia * proporcion * FACTOR_DAÑO * multiplicador * bono)
+    if atacante.estado == "quemado" and tipo_habilidad == "Normal":
+        daño = daño // 2
 
     # ===== TEMA: Expresiones y operadores (Clase 3) =====
     # min() limita el daño; int() convierte a entero
@@ -208,6 +307,8 @@ class Combate:
         # Lista de tuplas que se va llenando con append
         # Sucesos para que la interfaz los anime, ej: ("daño", "ia", 30)
         self.eventos = []
+        self.prefijo_mensaje = ""
+        self.residual_pendiente = None
 
         # Carga los dos pokémons que combaten
         self.cargar_pokemons_activos()
@@ -272,14 +373,223 @@ class Combate:
             return FORCEJEO
         habilidades = self.pokemon_ia.habilidades
         opciones = [habilidades[indice] for indice in usables]
+        utiles = [habilidad for habilidad in opciones if self._es_util("ia", habilidad)]
+        if utiles:
+            opciones = utiles
         # Con la fuerte disponible la usa con probabilidad IA_PROB_FUERTE (no siempre, para no ser predecible)
         fuertes = [habilidad for habilidad in opciones if es_fuerte(habilidad)]
         if fuertes and random.random() < IA_PROB_FUERTE:
             return random.choice(fuertes)
         return random.choice(opciones)
 
+    # ===== TEMA: Funciones (Clase 7) + Condicionales (Clase 4) =====
+    # Nombre del Pokémon activo de un bando tal como se escribe en los mensajes ("Pikachu" o "Pikachu rival")
+    def _etiqueta(self, bando):
+        if bando == "jugador":
+            return self.pokemon_jugador.nombre.capitalize()
+        return f"{self.pokemon_ia.nombre.capitalize()} rival"
+
+    # El bando contrario
+    def _otro(self, bando):
+        if bando == "jugador":
+            return "ia"
+        return "jugador"
+
+    # Resta vida a un Pokémon por un estado (veneno, quemadura...) y avisa a la interfaz para animar el daño
+    def _perder_vida(self, bando, cantidad):
+        pokemon = self.pokemon_de(bando)
+        pokemon.hp_actual = max(0, pokemon.hp_actual - cantidad)
+        self.eventos.append(("daño", bando, cantidad, 1.0))
+
+    # Entrada: el bando que recibe el estado y el nombre del estado. Salida: (se aplicó, frase para el mensaje)
+    # No se aplica si el Pokémon es inmune por su tipo, si ya tiene un estado principal o si ya tiene esa confusión, torbellino o Drenadoras
+    def _aplicar_estado(self, bando_objetivo, estado):
+        objetivo = self.pokemon_de(bando_objetivo)
+        nombre = self._etiqueta(bando_objetivo)
+        if objetivo.esta_debilitado():
+            return False, ""
+        if objetivo.tipo in INMUNES.get(estado, []):
+            return False, f"{nombre} es inmune."
+        if estado in ESTADOS_PRINCIPALES:
+            if objetivo.estado is not None:
+                return False, f"{nombre} ya tiene un estado."
+            objetivo.estado = estado
+            objetivo.turnos_estado = DURACION_ESTADO
+        elif estado == "confuso":
+            if objetivo.confuso > 0:
+                return False, f"{nombre} ya está confuso."
+            objetivo.confuso = DURACION_ESTADO
+        elif estado == "drenado":
+            if objetivo.drenado:
+                return False, f"{nombre} ya tiene Drenadoras."
+            objetivo.drenado = DURACION_ESTADO
+        elif estado == "atrapado":
+            if objetivo.atrapado > 0:
+                return False, f"{nombre} ya está atrapado."
+            objetivo.atrapado = DURACION_ESTADO
+        return True, TEXTO_ESTADO[estado].format(nombre)
+
+    # Sube o baja estadísticas ({"ataque": -1, ...}) del Pokémon de un bando. Devuelve la frase para el mensaje
+    def _cambiar_etapas(self, bando_objetivo, cambios):
+        pokemon = self.pokemon_de(bando_objetivo)
+        nombre = self._etiqueta(bando_objetivo)
+        cambiadas = []
+        sube = False
+        for estadistica, cambio in cambios.items():
+            nueva = pokemon.etapas[estadistica] + cambio
+            if nueva > ETAPA_MAX or nueva < -ETAPA_MAX:
+                continue
+            pokemon.etapas[estadistica] = nueva
+            cambiadas.append(NOMBRE_ETAPA[estadistica])
+            sube = cambio > 0
+        if not cambiadas:
+            return f"¡Las estadísticas de {nombre} no pueden cambiar más!"
+        if sube:
+            self.eventos.append(("etapa", bando_objetivo, 1, 1.0))
+            verbo = "subió" if len(cambiadas) == 1 else "subieron"
+        else:
+            self.eventos.append(("etapa", bando_objetivo, -1, 1.0))
+            verbo = "bajó" if len(cambiadas) == 1 else "bajaron"
+        texto = " y ".join(cambiadas)
+        return f"¡{texto[0].upper() + texto[1:]} de {nombre} {verbo}!"
+
+    # True si el ataque sirve de algo en este momento (la IA lo usa para no gastar un ataque de estado inútil)
+    def _es_util(self, bando, habilidad):
+        nombre_habilidad, potencia, tipo_habilidad = habilidad
+        efecto = EFECTOS_HABILIDAD.get(nombre_habilidad)
+        if potencia > 0 or efecto is None:
+            return True
+        if efecto.get("objetivo") == "propio":
+            objetivo = self.pokemon_de(bando)
+        else:
+            objetivo = self.pokemon_de(self._otro(bando))
+        if "estado" in efecto:
+            estado = efecto["estado"]
+            if objetivo.tipo in INMUNES.get(estado, []):
+                return False
+            if estado in ESTADOS_PRINCIPALES:
+                return objetivo.estado is None
+            if estado == "confuso":
+                return objetivo.confuso == 0
+            if estado == "drenado":
+                return not objetivo.drenado
+            if estado == "atrapado":
+                return objetivo.atrapado == 0
+        if "etapas" in efecto:
+            for estadistica, cambio in efecto["etapas"].items():
+                if abs(objetivo.etapas[estadistica] + cambio) <= ETAPA_MAX:
+                    return True
+            return False
+        return True
+
+    # ===== TEMA: Condicionales (Clase 4) + Funciones (Clase 7) =====
+    # Dice si el Pokémon activo del bando puede actuar este turno. La interfaz la llama ANTES de animar el ataque.
+    # Devuelve None si puede actuar o el mensaje que explica por qué no (dormido, congelado, paralizado o confuso).
+    # Aquí se tira el dado de cada estado, por eso solo se debe llamar una vez por turno
+    def intentar_actuar(self, bando):
+        pokemon = self.pokemon_de(bando)
+        nombre = self._etiqueta(bando)
+        if pokemon.estado == "dormido":
+            return f"¡{nombre} está dormido y no puede moverse!"
+        if pokemon.estado == "congelado":
+            return f"¡{nombre} está congelado y no puede moverse!"
+        if pokemon.estado == "paralizado" and random.random() * 100 < PROB_PARALISIS:
+            return f"¡{nombre} está paralizado! ¡No se puede mover!"
+        if pokemon.confuso > 0 and random.random() * 100 < PROB_GOLPE_CONFUSION:
+            daño = max(1, pokemon.hp // FRACCION_GOLPE_CONFUSION)
+            self._perder_vida(bando, daño)
+            return f"¡{nombre} está confuso y se golpeó a sí mismo! Se hizo {daño}."
+        return None
+
+    # Daño de los estados de un Pokémon: veneno, quemadura, Drenadoras (la vida se la lleva el rival) y torbellino.
+    def aplicar_residuales(self, bando):
+        pokemon = self.pokemon_de(bando)
+        if pokemon.esta_debilitado():
+            return
+        nombre = self._etiqueta(bando)
+        avisos = []
+        if pokemon.estado == "envenenado":
+            self._perder_vida(bando, max(1, pokemon.hp // FRACCION_VENENO))
+            avisos.append(f"¡{nombre} sufre por el veneno!")
+        elif pokemon.estado == "quemado":
+            self._perder_vida(bando, max(1, pokemon.hp // FRACCION_QUEMADURA))
+            avisos.append(f"¡{nombre} sufre por la quemadura!")
+        if pokemon.drenado and not pokemon.esta_debilitado():
+            cantidad = max(1, pokemon.hp // FRACCION_DRENADORAS)
+            self._perder_vida(bando, cantidad)
+            rival = self.pokemon_de(self._otro(bando))
+            if not rival.esta_debilitado():
+                rival.hp_actual = min(rival.hp, rival.hp_actual + cantidad)
+            pokemon.drenado = pokemon.drenado - 1
+            avisos.append(f"¡Las Drenadoras absorben la energía de {nombre}!")
+        if pokemon.atrapado > 0 and not pokemon.esta_debilitado():
+            self._perder_vida(bando, max(1, pokemon.hp // FRACCION_TORBELLINO))
+            pokemon.atrapado -= 1
+            avisos.append(f"¡{nombre} sufre por el torbellino!")
+        # Fin de la ronda: se acaban el estado principal y la confusión (si le quedaban más rondas, se les resta una)
+        if pokemon.estado is not None and not pokemon.esta_debilitado():
+            pokemon.turnos_estado -= 1
+            if pokemon.turnos_estado <= 0:
+                avisos.append(FIN_ESTADO[pokemon.estado].format(nombre))
+                pokemon.estado = None
+        if pokemon.confuso > 0 and not pokemon.esta_debilitado():
+            pokemon.confuso -= 1
+            if pokemon.confuso == 0:
+                avisos.append(f"¡{nombre} ya no está confuso!")
+        if avisos:
+            self.mensaje = " ".join(avisos)
+
+    # Deja programado que, al terminar la animación de la acción de "bando", sufra el daño de sus estados.
+    # Solo si siguió en pie y tiene algún estado; la interfaz espera la animación y llama a resolver_residuales
+    def _programar_residual(self, bando, sigue_en_pie):
+        pokemon = self.pokemon_de(bando)
+        tiene_estados = pokemon.estado is not None or pokemon.confuso > 0 or pokemon.drenado or pokemon.atrapado > 0
+        if sigue_en_pie and tiene_estados and self.turno != "fin":
+            self.residual_pendiente = bando
+
+    # La interfaz la llama cuando terminó la animación de la acción: se aplica el daño de los estados del que actuó
+    # (la interfaz lo muestra con el "-N HP" de siempre) y, si ese Pokémon cae, entra el siguiente
+    def resolver_residuales(self):
+        bando = self.residual_pendiente
+        self.residual_pendiente = None
+        if bando is None or self.turno == "fin":
+            return
+        self.aplicar_residuales(bando)
+        if self.pokemon_de(bando).esta_debilitado():
+            if bando == "jugador":
+                self._reemplazar_jugador()
+            else:
+                self._reemplazar_ia()
+
+    # El Pokémon activo del jugador cayó: entra el primer vivo. Devuelve False si no queda ninguno (derrota)
+    def _reemplazar_jugador(self):
+        siguiente_indice = -1
+        for indice in range(len(self.equipo_jugador)):
+            if not self.equipo_jugador[indice].esta_debilitado() and indice != self.idx_activo_jugador:
+                siguiente_indice = indice
+                break
+        if siguiente_indice == -1:
+            self.mensaje = "¡Tu equipo ha caído debilitado! Derrota..."
+            self.turno = "fin"
+            return False
+        self.idx_activo_jugador = siguiente_indice
+        self.cargar_pokemons_activos()
+        self.mensaje = f"¡{self.pokemon_jugador.nombre.capitalize()} entra al combate!"
+        return True
+
+    # El Pokémon activo del rival cayó: entra el siguiente de su equipo. Devuelve False si no quedan (victoria)
+    def _reemplazar_ia(self):
+        if self.idx_activo_ia < len(self.equipo_ia) - 1:
+            self.idx_activo_ia += 1
+            self.cargar_pokemons_activos()
+            self.mensaje = f"¡El rival envió a {self.pokemon_ia.nombre.capitalize()}!"
+            return True
+        self.mensaje = "¡Has derrotado a todos los rivales! ¡Victoria!"
+        self.turno = "fin"
+        return False
+
     # ===== TEMA: Funciones (Clase 7) + Condicionales (Clase 4) + Diccionarios (Clase 11) =====
-    # Aplica una habilidad de "bando" ("jugador" o "ia") sobre el otro: PP, acierto, daño y mensajes.
+    # Aplica una habilidad de "bando" ("jugador" o "ia") sobre el otro: PP, acierto, daño, estados y mensajes.
     # La usan ejecutar_turno y turno_ia, así esta lógica está solo aquí. No cambia el turno: de eso se encargan ellas
     def aplicar_habilidad(self, bando, habilidad):
         nombre_habilidad, potencia, tipo_habilidad = habilidad
@@ -302,15 +612,35 @@ class Combate:
             posicion = atacante.habilidades.index(habilidad)
             atacante.pp[posicion] = max(0, atacante.pp[posicion] - 1)
 
+        efecto = EFECTOS_HABILIDAD.get(nombre_habilidad, {})
+        sobre_si_mismo = efecto.get("objetivo") == "propio"
+
         # ===== TEMA: Condicionales (Clase 4) + Funciones (Clase 7) =====
         # random.random() da un número entre 0 y 1; si el "dado" (0-100) cae en o por encima de la probabilidad, el ataque falla
         prob_acierto, esquiva = calcular_prob_acierto(atacante, defensor, habilidad)
-        if random.random() * 100 >= prob_acierto:
+        if not sobre_si_mismo and random.random() * 100 >= prob_acierto:
             self.eventos.append(("fallo", rival, 0, 1.0))
             if esquiva > 0:
                 self.mensaje = f"¡{etiqueta_atacante} usó {nombre_habilidad}! ¡{etiqueta_defensor} lo esquivó!"
             else:
                 self.mensaje = f"¡{etiqueta_atacante} usó {nombre_habilidad}, pero falló!"
+        elif potencia == 0:
+            textos = []
+            if not sobre_si_mismo and calcular_multiplicador(tipo_habilidad, defensor.tipo) == 0.0:
+                textos.append("¡No afecta!")
+            else:
+                if "estado" in efecto:
+                    aplicado, texto = self._aplicar_estado(rival, efecto["estado"])
+                    if aplicado:
+                        textos.append(texto)
+                    elif texto:
+                        textos.append(f"Pero no tuvo efecto. {texto}")
+                if "etapas" in efecto:
+                    if sobre_si_mismo:
+                        textos.append(self._cambiar_etapas(bando, efecto["etapas"]))
+                    else:
+                        textos.append(self._cambiar_etapas(rival, efecto["etapas"]))
+            self.mensaje = f"¡{etiqueta_atacante} usó {nombre_habilidad}! " + " ".join(textos)
         else:
             # El daño depende de la potencia, las estadísticas, el tipo y el tope (ver calcular_daño). La vida nunca baja de 0
             daño, multiplicador = calcular_daño(atacante, defensor, habilidad)
@@ -332,10 +662,22 @@ class Combate:
 
             self.mensaje = f"¡{etiqueta_atacante} usó {nombre_habilidad}! Hizo {daño}.{info_mult}"
 
+            if defensor.estado == "congelado" and tipo_habilidad == "Fuego" and daño > 0:
+                defensor.estado = None
+                self.mensaje += f" ¡{etiqueta_defensor} se descongeló!"
+            if "estado" in efecto and not defensor.esta_debilitado() and multiplicador > 0:
+                if random.random() * 100 < efecto["prob"]:
+                    aplicado, texto = self._aplicar_estado(rival, efecto["estado"])
+                    if aplicado:
+                        self.mensaje += " " + texto
+
+        self.mensaje = self.prefijo_mensaje + self.mensaje
+        self.prefijo_mensaje = ""
+
     # ===== TEMA: Funciones (Clase 7) + Condicionales (Clase 4) =====
     # if/else anidados; la tupla habilidad se desempaqueta
     # Ejecuta la habilidad del jugador (indice_habilidad es su posición en la lista de habilidades)
-    def ejecutar_turno(self, indice_habilidad):
+    def ejecutar_turno(self, indice_habilidad, bloqueado=False):
         # ===== TEMA: Algoritmos: pre y post condiciones (Clase 2) =====
         # Pre-condición: si no es el turno del jugador, la función no hace nada (return)
         # Turno del jugador
@@ -349,28 +691,28 @@ class Combate:
             return
 
         # Gasta PP, comprueba si acierta y aplica el daño (todo en aplicar_habilidad)
-        self.aplicar_habilidad("jugador", habilidad)
+        if not bloqueado:
+            self.aplicar_habilidad("jugador", habilidad)
+
+        # Si el jugador cayó (por golpearse confuso) entra el siguiente; si no queda ninguno, pierde
+        cayo_jugador = self.pokemon_jugador.esta_debilitado()
+        cayo_ia = self.pokemon_ia.esta_debilitado()
+        if cayo_jugador and not self._reemplazar_jugador():
+            return
 
         # ===== TEMA: Condicionales (Clase 4) + Listas (Clase 11) =====
         # if anidado; len() y los índices de la lista del equipo
         # Si el rival se debilita: entra el siguiente de su equipo o, si no quedan, el jugador gana
-        if self.pokemon_ia.esta_debilitado():
-            if self.idx_activo_ia < len(self.equipo_ia) - 1:
-                self.idx_activo_ia += 1
-                self.cargar_pokemons_activos()
-                self.mensaje = f"¡El rival envió a {self.pokemon_ia.nombre.capitalize()}!"
-                # El Pokémon nuevo del rival ataca enseguida (así el jugador no recibe un turno doble gratis al debilitar a un rival)
-                self.turno = "ia"
-                self.sub_menu = "principal"
+        if cayo_ia:
+            if not self._reemplazar_ia():
                 return
-            else:
-                self.mensaje = "¡Has derrotado a todos los rivales! ¡Victoria!"
-                self.turno = "fin"
-                return
-
-        # Si el rival sigue en pie, le toca atacar a él
-        self.turno = "ia"
+            # El Pokémon nuevo del rival entra sin atacar: el primer movimiento es del jugador
+            self.turno = "jugador"
+        else:
+            # Si el rival sigue en pie, le toca atacar a él
+            self.turno = "ia"
         self.sub_menu = "principal"
+        self._programar_residual("jugador", not cayo_jugador)
 
     # ===== TEMA: Condicionales (Clase 4) =====
     # Validaciones con return anticipado (pre-condiciones)
@@ -389,6 +731,11 @@ class Combate:
             self.sub_menu = "principal"
             return
 
+        if self.pokemon_jugador.atrapado > 0:
+            self.mensaje = f"¡{self.pokemon_jugador.nombre.capitalize()} está atrapado y no puede salir!"
+            self.sub_menu = "principal"
+            return
+        self.pokemon_jugador.limpiar_estados()
         # La vida y los PP del que sale se quedan guardados en el propio Pokémon; se carga el nuevo
         self.idx_activo_jugador = nuevo_indice
         self.cargar_pokemons_activos()
@@ -400,7 +747,7 @@ class Combate:
     # ===== TEMA: Funciones (Clase 7) =====
     # Parámetro opcional (habilidad=None): si no llega, se elige al azar
     # Turno del rival. La interfaz puede elegir la habilidad antes (para animarla); si no, se elige al azar
-    def turno_ia(self, habilidad=None):
+    def turno_ia(self, habilidad=None, bloqueado=False):
         # Turno de la ia (la interfaz puede elegir la habilidad antes, para animarla)
         if self.turno != "ia":
             return
@@ -410,26 +757,20 @@ class Combate:
             habilidad = self.elegir_habilidad_ia()
 
         # Misma lógica que el jugador (PP, acierto y daño), pero con el bando "ia"
-        self.aplicar_habilidad("ia", habilidad)
+        if not bloqueado:
+            self.aplicar_habilidad("ia", habilidad)
 
-        # ===== TEMA: Bucles (Clase 4) + Listas (Clase 11) =====
-        # for/range con break: busca el primer Pokémon vivo; -1 indica que no queda ninguno
+        cayo_ia = self.pokemon_ia.esta_debilitado()
+        cayo_jugador = self.pokemon_jugador.esta_debilitado()
+        # Si el rival cayó (por golpearse confuso) entra el siguiente de su equipo (o el jugador gana)
+        if cayo_ia and not self._reemplazar_ia():
+            return
         # Si cae el Pokémon del jugador: entra el primero vivo del equipo o, si no queda ninguno, se pierde
-        if self.pokemon_jugador.esta_debilitado():
-            # -1 significa que no queda ningún Pokémon vivo para reemplazarlo
-            siguiente_indice = -1
-            for indice in range(len(self.equipo_jugador)):
-                if not self.equipo_jugador[indice].esta_debilitado() and indice != self.idx_activo_jugador:
-                    siguiente_indice = indice
-                    break
-
-            if siguiente_indice != -1:
-                self.idx_activo_jugador = siguiente_indice
-                self.cargar_pokemons_activos()
-                self.mensaje = f"¡{self.pokemon_jugador.nombre.capitalize()} entra al combate!"
-                self.turno = "jugador"
-            else:
-                self.mensaje = "¡Tu equipo ha caído debilitado! Derrota..."
-                self.turno = "fin"
+        if cayo_jugador:
+            if not self._reemplazar_jugador():
+                return
+            # Quien debilitó al Pokémon contrario ataca primero al que entra
+            self.turno = "ia"
         else:
             self.turno = "jugador"
+        self._programar_residual("ia", not cayo_ia)

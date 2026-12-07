@@ -24,6 +24,9 @@ RUTA_EFECTOS = "assets/efectos"
 CENTRO = {"ia": (1280, 410), "jugador": (640, 690)}
 # Punto de la cara (de donde salen los chorros y adonde llegan)
 CARA = {"ia": (1250, 360), "jugador": (700, 590)}
+TINTE_VENENO = (180, 85, 220)
+TINTE_BICHO = (130, 200, 70)
+TINTE_FANTASMA = (120, 70, 170)
 
 # ===== TEMA: Diccionarios (Clase 11) =====
 # Diccionarios que guardan imágenes ya cargadas, escaladas y teñidas
@@ -379,16 +382,16 @@ class RayoDescendente:
 # ===== TEMA: Funciones (Clase 7) =====
 # Parámetros con valor por defecto; retorna un objeto Particula
 # Destello de impacto fijo sobre destino que crece y se desvanece (spread lo mueve un poco al azar)
-def _impacto(destino, ids_pokemons, frame_inicio, escala=6, escala_fin=None, duracion=16, spread=0):
+def _impacto(destino, ids_pokemons, frame_inicio, escala=6, escala_fin=None, duracion=16, spread=0, tinte=None):
     pos = (destino[0] + random.randint(-spread, spread), destino[1] + random.randint(-spread, spread))
-    return Particula(ids_pokemons, frame_inicio, duracion, pos, pos, escala=escala, escala_fin=escala_fin or escala * 1.4, frames_por_cuadro=4, alpha_fin=0)
+    return Particula(ids_pokemons, frame_inicio, duracion, pos, pos, escala=escala, escala_fin=escala_fin or escala * 1.4, frames_por_cuadro=4, alpha_fin=0, tinte=tinte)
 
 
 # ===== TEMA: Funciones (Clase 7) + Listas (Clase 11) =====
 # Muchos parámetros con valor por defecto; la lista elementos crece con append y +=
 # Ataque a distancia: lanza 'cantidad' proyectiles de origen a destino y un efecto de impacto al llegar cada uno
 def proyectil(origen, destino, ids_proyectil, cantidad=1, escala=5, duracion=24, separacion_frames=4, altura_arco=0, frames_por_cuadro=4, ids_impacto=(233,), escala_impacto=6,
-              spread=0, aditivo=False, giro_por_frame=0, ida_vuelta=False, sacude=0, extra=None):
+              spread=0, aditivo=False, giro_por_frame=0, ida_vuelta=False, sacude=0, extra=None, tinte=None):
     elementos = []
     # Cada proyectil sale separacion_frames después del anterior y cae en un punto algo disperso
     # ===== TEMA: Bucles (Clase 4) =====
@@ -397,9 +400,9 @@ def proyectil(origen, destino, ids_proyectil, cantidad=1, escala=5, duracion=24,
         variacion = random.randint(-spread, spread) if spread else 0
         hasta = (destino[0] + variacion, destino[1] + variacion // 2)
         elementos.append(Particula(ids_proyectil, k * separacion_frames, duracion, origen, hasta, escala=escala, altura_arco=altura_arco, frames_por_cuadro=frames_por_cuadro,
-                            aditivo=aditivo, giro_por_frame=giro_por_frame, ida_vuelta=ida_vuelta))
+                            aditivo=aditivo, giro_por_frame=giro_por_frame, ida_vuelta=ida_vuelta, tinte=tinte))
         if ids_impacto:
-            elementos.append(_impacto(hasta, ids_impacto, k * separacion_frames + (duracion // 2 if ida_vuelta else duracion), escala=escala_impacto))
+            elementos.append(_impacto(hasta, ids_impacto, k * separacion_frames + (duracion // 2 if ida_vuelta else duracion), escala=escala_impacto, tinte=tinte))
     elementos += extra or []
     # Con ida_vuelta (bumerán) el golpe ocurre a mitad del recorrido
     return {"elementos": elementos, "impacto": duracion // 2 if ida_vuelta else duracion, "sacude": sacude}
@@ -576,7 +579,7 @@ def construir(nombre, tipo, atacante):
         return {"elementos": [_impacto(destino, (200, 202), 0, escala=5, duracion=14)] +
                 [Particula((200, 201, 202, 203), 10 + k * 3, 26, (destino[0] + random.randint(-70, 70), destino[1] + random.randint(-70, 70)), origen, escala=3.5, frames_por_cuadro=3, alpha_fin=120) for k in range(cantidad)], "impacto": 6, "sacude": 6}
     if nombre == "Bomba Lodo":
-        return proyectil(punto_salida, destino, (238, 237), cantidad=1, escala=4, duracion=24, altura_arco=100, giro_por_frame=14, ids_impacto=(233, 238), escala_impacto=4, sacude=10)
+        return proyectil(punto_salida, destino, (238, 237), cantidad=1, escala=4, duracion=24, altura_arco=100, giro_por_frame=14, ids_impacto=(233, 238), escala_impacto=4, sacude=10, tinte=TINTE_VENENO)
 
     # ---------- PSÍQUICO ----------
     if nombre == "Confusión":
@@ -672,6 +675,79 @@ def construir(nombre, tipo, atacante):
         return {"elementos": [Anillo(destino, k * 7, 30, 20, 195, (115, 130, 255), 11) for k in range(3)] +
                               [Flash(8, 14, (130, 140, 255), 100)],
                 "impacto": 14, "sacude": 12}
+
+    # ---------- BICHO ----------
+    # Picadura: la mordida de Mordisco teñida de verde
+    if nombre == "Picadura":
+        return contacto(origen, destino, (), sacude=9,
+                        extra=[Particula((142,), 4, 18, destino, destino, escala=2.5, escala_fin=3, tinte=TINTE_BICHO)])
+    # Zumbido: ondas de sonido amarillo-verdosas que salen del atacante y una última sobre el rival; el rival tiembla
+    if nombre == "Zumbido":
+        return {"elementos": [Anillo(origen, k * 6, 24, 20, 200, (215, 230, 90), 10) for k in range(3)] +
+                              [Anillo(destino, 24, 22, 20, 170, (240, 245, 130), 10)],
+                "impacto": 24, "sacude": 10, "temblor": "objetivo"}
+
+    # ---------- FANTASMA ----------
+    # Lengüetazo: un lengüetazo diagonal morado oscuro sobre el rival (la imagen del bofetón en diagonal)
+    if nombre == "Lengüetazo":
+        return contacto(origen, destino, (), sacude=7,
+                        extra=[Particula((192,), 4, 14, (destino[0] - 70, destino[1] - 60), (destino[0] + 70, destino[1] + 60), escala=5, tinte=TINTE_FANTASMA)])
+    # Bola Sombra: una bola morada oscura (la de Chispa teñida) que viaja en arco hasta el rival
+    if nombre == "Bola Sombra":
+        return proyectil(punto_salida, destino, (101,), cantidad=1, escala=6, duracion=24, altura_arco=40, ids_impacto=(233,), escala_impacto=6, sacude=12,
+                         tinte=TINTE_FANTASMA, extra=[Flash(24, 10, (120, 70, 170), 90)])
+
+    # Polvo Veneno: nube de burbujas moradas hacia el rival
+    if nombre == "Polvo Veneno":
+        return proyectil(punto_salida, destino, (22, 19, 112, 18), cantidad=8, escala=3, duracion=30, separacion_frames=4, altura_arco=30, spread=45,
+                         ids_impacto=(9,), escala_impacto=3, frames_por_cuadro=8, tinte=TINTE_VENENO)
+    # Fuego Fatuo: llamitas azules (las de Ascuas teñidas) que flotan hasta el rival
+    if nombre == "Fuego Fatuo":
+        return proyectil(punto_salida, destino, (57, 58, 38), cantidad=4, escala=4, duracion=26, separacion_frames=6, altura_arco=50, spread=30,
+                         ids_impacto=(58,), escala_impacto=5, tinte=(110, 150, 255))
+    # Onda Trueno: ondas eléctricas como las de Onda Shock
+    if nombre == "Onda Trueno":
+        return {"elementos": [Particula((154,), 0, 22, destino, destino, escala=4, frames_por_cuadro=3, amplitud_temblor=6),
+                              Particula((204, 205, 206, 207), 0, 22, destino, destino, escala=6, frames_por_cuadro=2, amplitud_temblor=40),
+                              Flash(0, 10, (255, 255, 160), 110)], "impacto": 4, "sacude": 6, "temblor": "objetivo"}
+    # Hipnosis: anillos azules que se cierran sobre el rival
+    if nombre == "Hipnosis":
+        return {"elementos": [Anillo(destino, k * 8, 30, 20, 170, (140, 160, 255), 8) for k in range(4)], "impacto": 14, "temblor": "objetivo"}
+    # Rayo Confuso: haz y anillo morados
+    if nombre == "Rayo Confuso":
+        return {"elementos": [Anillo(destino, 8, 28, 20, 175, (170, 100, 230), 9), Haz(punto_salida, destino, 0, 26, (190, 110, 235), 55)],
+                "impacto": 14, "temblor": "objetivo"}
+    # Drenadoras: semillas verdes (las de Absorber) hacia el rival
+    if nombre == "Drenadoras":
+        return proyectil(punto_salida, destino, (200, 201, 202, 203), cantidad=4, escala=3, duracion=26, separacion_frames=5, altura_arco=60, spread=25,
+                         ids_impacto=(200, 202), escala_impacto=4, frames_por_cuadro=3)
+    # Torbellino: remolino de burbujas que se cierra sobre el rival
+    if nombre == "Torbellino":
+        return {"elementos": [Orbita((112, 22, 113), destino, 0, 40, cantidad=8, radio_inicial=260, radio_final=30, escala=3),
+                              Flash(40, 10, (130, 190, 255), 90)], "impacto": 40, "sacude": 8}
+    # Puño Hielo: golpe con trozos de hielo y destello azul
+    if nombre == "Puño Hielo":
+        return contacto(origen, destino, (), escala=3, sacude=10,
+                        extra=[Particula((189,), 4, 14, destino, destino, escala=3, escala_fin=4, tinte=(150, 220, 255)),
+                               Particula((113, 160, 161, 162), 6, 18, destino, destino, escala=3.5, giro_por_frame=10, alpha_fin=80),
+                               Flash(10, 12, (190, 235, 255), 110)])
+    # Puño Dinámico: el golpe fuerte de A Bocajarro con un destello
+    if nombre == "Puño Dinámico":
+        return contacto(origen, destino, (), escala=4, sacude=14,
+                        extra=[Particula((189,), 4, 14, destino, destino, escala=4, escala_fin=5), Flash(8, 10, (255, 230, 160), 110)])
+    # Gruñido: ondas de sonido que salen del atacante
+    if nombre == "Gruñido":
+        return {"elementos": [Anillo(origen, k * 6, 24, 20, 170, (250, 215, 140), 9) for k in range(3)], "impacto": 20}
+    # Ataque Arena: nube de arena (el lodo teñido de color arena)
+    if nombre == "Ataque Arena":
+        return proyectil(punto_salida, destino, (238, 237, 236), cantidad=6, escala=4, duracion=22, separacion_frames=3, altura_arco=30, spread=45,
+                         ids_impacto=(238,), escala_impacto=5, giro_por_frame=10, tinte=(225, 195, 120))
+    # Disparo Demora: hilo blanco hacia el rival
+    if nombre == "Disparo Demora":
+        return {"elementos": [Haz(punto_salida, destino, 0, 26, (245, 245, 245), 40), Anillo(destino, 20, 22, 20, 150, (235, 235, 235), 7)], "impacto": 20}
+    # Danza Dragón: anillos azules sobre el propio atacante
+    if nombre == "Danza Dragón":
+        return {"elementos": [Anillo(origen, k * 7, 30, 20, 190, (115, 130, 255), 11) for k in range(3)] + [Flash(10, 14, (130, 140, 255), 90)], "impacto": 14}
 
     # ===== TEMA: Diccionarios (Clase 11) + Tuplas (Clase 11) =====
     # .get() con valor por defecto y desempaquetado de tupla

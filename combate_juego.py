@@ -82,6 +82,12 @@ def aplicar_accion(accion, combate, modo_juego, escena):
             # ===== TEMA: Funciones (Clase 7) =====
             # lambda: se pasa una función como argumento para ejecutarla al impactar
             # Se anima la habilidad y el motor aplica el daño justo al impactar
+            motivo = combate.intentar_actuar("jugador")
+            if motivo is not None:
+                combate.mensaje = motivo
+                combate.sub_menu = "principal"
+                combate.ejecutar_turno(idx, bloqueado=True)
+                return
             escena.lanzar_habilidad("jugador", habilidad, lambda: combate.ejecutar_turno(idx),
                                     f"¡{combate.pokemon_jugador.nombre.capitalize()} usó {habilidad[0]}!")
         # Cambia el Pokémon activo del jugador
@@ -215,7 +221,8 @@ def main():
                         estado_app = "estadisticas"
                 # Clic derecho = volver a la arena (como ESC)
                 elif evento.button == 3:
-                    estado_app = "arena"
+                    if not escena_seleccion.cerrar_evoluciones():
+                        estado_app = "arena"
 
             # --- Mouse en las estadísticas del equipo ---
             elif evento.type == pygame.MOUSEBUTTONDOWN and estado_app == "estadisticas":
@@ -240,8 +247,9 @@ def main():
                         sonido_seleccion()
                 # Clic derecho = volver al menú principal (como ESC)
                 elif evento.button == 3:
-                    estado_app = "menu_principal"
-                    seleccion_idx = 0
+                    if not escena_pokedex.cerrar_evoluciones():
+                        estado_app = "menu_principal"
+                        seleccion_idx = 0
 
             # --- Mouse en el combate ---
             elif evento.type == pygame.MOUSEMOTION and estado_app == "combate":
@@ -296,7 +304,8 @@ def main():
 
                 elif estado_app == "seleccion":
                     if evento.key == pygame.K_ESCAPE:
-                        estado_app = "arena"
+                        if not escena_seleccion.cerrar_evoluciones():
+                            estado_app = "arena"
                     elif evento.key == pygame.K_RETURN:
                         sonido_seleccion()
                         # Elige (o quita) el pokémon resaltado; con el equipo completo se muestran las estadísticas
@@ -332,8 +341,9 @@ def main():
 
                 elif estado_app == "pokedex":
                     if evento.key == pygame.K_ESCAPE:
-                        estado_app = "menu_principal"
-                        seleccion_idx = 0
+                        if not escena_pokedex.cerrar_evoluciones():
+                            estado_app = "menu_principal"
+                            seleccion_idx = 0
                     else:
                         escena_pokedex.mover(evento.key)
 
@@ -425,9 +435,14 @@ def main():
                         # ===== TEMA: Funciones (Clase 7) + Listas (Clase 11) =====
                         # El motor elige al azar solo entre las habilidades con PP (antes se elegía de toda la lista con random.choice)
                         habilidad_ia = combate.elegir_habilidad_ia()
-                        escena_combate.lanzar_habilidad(
-                            "ia", habilidad_ia, lambda elegida=habilidad_ia: combate.turno_ia(elegida),
-                            f"¡{combate.pokemon_ia.nombre.capitalize()} rival usó {habilidad_ia[0]}!")
+                        motivo_ia = combate.intentar_actuar("ia")
+                        if motivo_ia is not None:
+                            combate.mensaje = motivo_ia
+                            combate.turno_ia(habilidad_ia, bloqueado=True)
+                        else:
+                            escena_combate.lanzar_habilidad(
+                                "ia", habilidad_ia, lambda elegida=habilidad_ia: combate.turno_ia(elegida),
+                                f"¡{combate.pokemon_ia.nombre.capitalize()} rival usó {habilidad_ia[0]}!")
                         retraso_ia = 0
                 escena_combate.dibujar(pantalla)
 

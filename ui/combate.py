@@ -3,6 +3,7 @@ import pygame
 
 import sonido
 import efectos
+import estado_visual
 import entrada_pokemon
 import derrota_pokemon
 from config import (
@@ -186,11 +187,17 @@ class EscenaCombate:
         self.gestor = efectos.GestorEfectos()   # animaciones de las habilidades
         # Texto de daño que sube sobre cada Pokémon: (texto, frames restantes)
         self.texto_flotante = {"ia": ("", 0), "jugador": ("", 0)}
+        self.etapas_visual = {"ia": (0, 0), "jugador": (0, 0)}
+        self.espera_residual = 0
         self.seleccion = 0          # botón resaltado (índice en zonas_navegables)
         self._contexto = None       # (turno, sub_menu) para reiniciar la selección al cambiar de menú
 
     # True mientras se reproduce la animación de una habilidad.
     def ocupado(self):
+        return self._animando() or self.combate.residual_pendiente is not None
+
+    # True mientras se reproduce una animación (habilidad, entrada de un Pokémon o caída)
+    def _animando(self):
         hay_entrada = self.entradas["ia"] is not None or self.entradas["jugador"] is not None
         hay_derrota = self.derrotas["ia"] is not None or self.derrotas["jugador"] is not None
         derrota_pendiente = self._derrota_pendiente("ia") or self._derrota_pendiente("jugador")
@@ -234,6 +241,8 @@ class EscenaCombate:
                     sonido.efecto("efectos/hit_weak_not_very_effective")    # Efecto sonido golpe poco eficaz
                 elif multiplicador > 0:
                     sonido.efecto("efectos/hit_normal_damage")              # Efecto sonido golpe normal
+            elif tipo_evento == "etapa":
+                self.etapas_visual[quien] = (cantidad, 70)
         self.combate.eventos.clear()
 
     # Dibuja un Pokémon; si acaba de recibir daño parpadea, alternando cada FRAMES_POR_FASE_PARPADEO frames entre verse normal y volverse transparente
@@ -250,6 +259,34 @@ class EscenaCombate:
                     pantalla.blit(transparente, pos)
                 return
         pantalla.blit(imagen_pokemon, pos)
+
+    # Espera medio segundo a que termine la animación del ataque y entonces el motor aplica el daño de los estados del que actuó
+    # (sale el "-N HP", el parpadeo y el mensaje, como con cualquier daño)
+    def _resolver_residuales(self):
+        if self.combate.residual_pendiente is None or self._animando():
+            self.espera_residual = 0
+            return
+        self.espera_residual += 1
+        if self.espera_residual >= 30:
+            self.espera_residual = 0
+            self.combate.resolver_residuales()
+
+    # Dibuja sobre el Pokémon de un bando el color y los efectos de su estado (ver estado_visual.py)
+    def _dibujar_estados(self, pantalla, quien, sprite, pos):
+        mostrado = self._pokemon_mostrado(quien)
+        # No se dibuja mientras entra de la Poké Ball, cae derrotado o ya cayó
+        if self.derrotas[quien] is not None or self.entradas[quien] is not None:
+            return
+        if mostrado.esta_debilitado() or id(mostrado) in self.caidos:
+            return
+        # En la fase transparente del parpadeo tampoco, para que el Pokémon y sus efectos parpadeen juntos
+        if self.flash[quien] > 0 and (self.flash[quien] // FRAMES_POR_FASE_PARPADEO) % 2 == 0:
+            return
+        signo, frames = self.etapas_visual[quien]
+        if frames > 0:
+            self.etapas_visual[quien] = (signo, frames - 1)
+        estado_visual.dibujar(pantalla, sprite, pos, mostrado.estado, mostrado.confuso > 0, mostrado.drenado,
+                              mostrado.atrapado > 0, (signo, frames))
 
     # Estado de la bola número i del equipo de un bando: "vivo", "caido" (sin vida) o "vacio" (el equipo tiene menos de 3)
     def _estado_bola(self, bando, i):
@@ -503,6 +540,7 @@ class EscenaCombate:
         self._procesar_eventos()
         self._sincronizar()
         self._revisar_entradas()
+        self._resolver_residuales()
 
         self._dibujar_escenario_y_pokemons(pantalla)
         self._dibujar_cajas_de_vida(pantalla)
@@ -535,6 +573,8 @@ class EscenaCombate:
         pos_jug = (POS_POKEMON_JUG[0] + desplazamiento_jugador[0], POS_POKEMON_JUG[1] + desplazamiento_jugador[1])
         self._dibujar_pokemon_o_entrada(pantalla, sprite_ia, pos_ia, "ia")
         self._dibujar_pokemon_o_entrada(pantalla, sprite_jugador, pos_jug, "jugador")
+        self._dibujar_estados(pantalla, "ia", sprite_ia, pos_ia)
+        self._dibujar_estados(pantalla, "jugador", sprite_jugador, pos_jug)
 
         # Efectos de las habilidades (baldosas de stats sobre la silueta y partículas)
         self.gestor.dibujar_sobre_pokemons(pantalla, {"ia": (sprite_ia, pos_ia), "jugador": (sprite_jugador, pos_jug)})

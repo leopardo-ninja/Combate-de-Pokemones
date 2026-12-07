@@ -105,6 +105,37 @@ HABILIDADES = {
     # --- Dragón ---
     "Garra Dragón": (60, "Dragon"),
     "Pulso Dragón": (105, "Dragon"),
+
+    # (el efecto de cada uno está en EFECTOS_HABILIDAD, en motor_combate.py)
+    "Gruñido": (0, "Normal"),
+    "Fuego Fatuo": (0, "Fuego"),
+    "Torbellino": (60, "Agua"),
+    "Puño Hielo": (70, "Hielo"),
+    "Drenadoras": (0, "Planta"),
+    "Polvo Veneno": (0, "Veneno"),
+    "Hipnosis": (0, "Psíquico"),
+    "Onda Trueno": (0, "Eléctrico"),
+    "Ataque Arena": (0, "Tierra"),
+    "Disparo Demora": (0, "Bicho"),
+    "Puño Dinámico": (100, "Lucha"),
+    "Rayo Confuso": (0, "Fantasma"),
+    "Danza Dragón": (0, "Dragon"),
+}
+
+HABILIDAD_ESTADO_POR_TIPO = {
+    "Normal": "Gruñido",
+    "Fuego": "Fuego Fatuo",
+    "Agua": "Torbellino",
+    "Hielo": "Puño Hielo",
+    "Planta": "Drenadoras",
+    "Veneno": "Polvo Veneno",
+    "Psíquico": "Hipnosis",
+    "Eléctrico": "Onda Trueno",
+    "Tierra": "Ataque Arena",
+    "Bicho": "Disparo Demora",
+    "Lucha": "Puño Dinámico",
+    "Fantasma": "Rayo Confuso",
+    "Dragón": "Danza Dragón",
 }
 
 
@@ -157,12 +188,15 @@ class Pokemon:
         self.habilidades = []
         for nombre_habilidad in habilidades:
             self.habilidades.append(buscar_habilidad(nombre_habilidad))
+        if tipo in HABILIDAD_ESTADO_POR_TIPO:
+            self.habilidades.append(buscar_habilidad(HABILIDAD_ESTADO_POR_TIPO[tipo]))
         self.categoria = calcular_categoria(nombre, self.poder())  # se calcula sola, no se escribe a mano
 
         # Estado del combate (se deja listo con preparar_para_combate)
         self.hp_actual = hp
         self.pp = []            # usos que le quedan a cada habilidad (misma posición que en 'habilidades')
         self.pp_max = []        # usos con los que empezó el combate (para mostrar "5/5")
+        self.limpiar_estados()
 
     # Suma de las 6 estadísticas: mide qué tan fuerte es el Pokémon
     def poder(self):
@@ -172,9 +206,25 @@ class Pokemon:
     def esta_debilitado(self):
         return self.hp_actual <= 0
 
+    # Quita todos los estados: el principal (envenenado, quemado, paralizado, congelado o dormido), la confusión, las Drenadoras, el
+    # torbellino y los cambios de estadística. Se usa al empezar un combate
+    def limpiar_estados(self):
+        self.estado = None          # estado principal (solo uno a la vez); None = sano
+        self.turnos_estado = 0      # turnos de sueño que le quedan
+        self.limpiar_temporales()
+
+    # Quita lo que desaparece al salir del combate (cambiar de Pokémon): confusión, Drenadoras, torbellino y cambios de estadística.
+    # El estado principal (veneno, quemadura...) NO se quita: se queda con el Pokémon
+    def limpiar_temporales(self):
+        self.confuso = 0            # turnos de confusión que le quedan
+        self.drenado = False        # True si tiene Drenadoras (pierde vida cada turno y se la lleva el rival)
+        self.atrapado = 0           # turnos que le quedan atrapado en el torbellino
+        self.etapas = {"ataque": 0, "velocidad": 0, "precision": 0}   # subidas (+) y bajadas (-) de estadística, de -6 a +6
+
     # Deja al Pokémon como nuevo para empezar un combate: vida completa, los PP que le pasan (uno por habilidad)
     def preparar_para_combate(self, pp):
         self.hp_actual = self.hp
+        self.limpiar_estados()
         self.pp = list(pp)
         self.pp_max = list(pp)
 
