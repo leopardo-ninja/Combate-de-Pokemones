@@ -1,5 +1,6 @@
 # ----------------- ESCENA DE COMBATE: dibujo, animaciones y botones -----------------
 import pygame
+import math
 
 import sonido
 import efectos
@@ -188,6 +189,10 @@ class EscenaCombate:
         self.texto_flotante = {"ia": ("", 0), "jugador": ("", 0)}
         self.seleccion = 0          # botón resaltado (índice en zonas_navegables)
         self._contexto = None       # (turno, sub_menu) para reiniciar la selección al cambiar de menú
+        self._tiempo_derrota = None
+        self._inicio_anim_derrota = None
+        self._tiempo_victoria = None
+        self._inicio_anim_victoria = None
 
     # True mientras se reproduce la animación de una habilidad.
     def ocupado(self):
@@ -195,6 +200,30 @@ class EscenaCombate:
         hay_derrota = self.derrotas["ia"] is not None or self.derrotas["jugador"] is not None
         derrota_pendiente = self._derrota_pendiente("ia") or self._derrota_pendiente("jugador")
         return self.gestor.ocupado() or hay_entrada or hay_derrota or derrota_pendiente
+
+    def _es_derrota_jugador(self):
+        combate = self.combate
+        if combate.turno != "fin" or self.ocupado():
+            return False
+        if hasattr(combate, "equipo_jugador") and combate.equipo_jugador:
+            if all(p.esta_debilitado() for p in combate.equipo_jugador):
+                return True
+        if getattr(combate, "ganador", None) in ("ia", "rival"):
+            return True
+        return False
+
+    def _menu_fin_disponible(self):
+        if self.combate.turno != "fin":
+            return False
+        if self._es_derrota_jugador():
+            if self._tiempo_derrota is None:
+                self._tiempo_derrota = pygame.time.get_ticks()
+            return (pygame.time.get_ticks() - self._tiempo_derrota) >= 5000
+        if self._es_victoria_jugador():
+            if self._tiempo_victoria is None:
+                self._tiempo_victoria = pygame.time.get_ticks()
+            return (pygame.time.get_ticks() - self._tiempo_victoria) >= 5000
+        return True
 
     # Pokémon que se muestra en pantalla de cada lado. Casi siempre es el activo del motor, pero el motor cambia al siguiente en cuanto
     # uno se debilita: la escena sigue mostrando al derrotado hasta que termina de caer
@@ -463,15 +492,18 @@ class EscenaCombate:
     # otra tupla que dice cuál: ("habilidad", 2) o ("pokemon", 0)
     def zonas_clic(self):
         combate = self.combate
-        # Combate terminado: solo queda el botón MENU
+        # Combate terminado: solo queda el botón MENU (en derrota, tras 5 segundos)
         if combate.turno == "fin":
-            return [("menu", RECT_MENU_FIN)]
+            if self._menu_fin_disponible():
+                return [("menu", RECT_MENU_FIN)]
+            return []
         # Mientras juega el rival no hay botones
         if combate.turno != "jugador":
             return []
         # Menú principal: LUCHAR y CAMBIAR
         if combate.sub_menu == "principal":
             return [("luchar", RECT_LUCHAR), ("cambiar", RECT_CAMBIAR)]
+
 
         # Submenús: una zona por habilidad o por Pokémon del equipo, y al final VOLVER
         zonas = []
@@ -510,6 +542,8 @@ class EscenaCombate:
         self._dibujar_barra_mensaje(pantalla)
         self._dibujar_menus(pantalla)
         self._dibujar_resaltes(pantalla)
+        self._dibujar_overlay_derrota(pantalla)
+        self._dibujar_overlay_victoria(pantalla)
 
     # Fondo, bases, los dos Pokémon, los efectos de las habilidades y el texto de daño
     def _dibujar_escenario_y_pokemons(self, pantalla):
@@ -563,8 +597,10 @@ class EscenaCombate:
             self._dibujar_menu_habilidades(pantalla, tema)
         elif combate.turno == "jugador" and combate.sub_menu == "cambiar":
             self._dibujar_menu_equipo(pantalla)
+        
         elif combate.turno == "fin":
-            self._dibujar_boton_menu_final(pantalla)
+            if not self._es_derrota_jugador() and not self._es_victoria_jugador():
+                self._dibujar_boton_menu_final(pantalla)
 
     # Reproduce en bucle un sonido de alerta mientras al Pokémon del jugador le queda menos del 20 % de vida (no cuenta al terminar el combate)
     def _actualizar_sonido_vida_baja(self):
@@ -748,10 +784,168 @@ class EscenaCombate:
         if self.seleccion >= 0 and self.seleccion < len(zonas) and not self.ocupado():
             # En el cambio de Pokémon la propia caja seleccionada ya marca la selección, así que no se dibuja el borde
             en_cambio = combate.turno == "jugador" and combate.sub_menu == "cambiar"
-            if not en_cambio:
+            overlay_fin = combate.turno == "fin" and (self._es_derrota_jugador() or self._es_victoria_jugador())
+            if not en_cambio and not overlay_fin:
                 dibujar_resalte(pantalla, zonas[self.seleccion][1])
         # VOLVER no se navega con flechas: solo se resalta cuando el mouse está encima
         pos_mouse = pos_virtual(pygame.mouse.get_pos())
         for accion, rect in self.zonas_clic():
             if accion == "volver" and rect.collidepoint(pos_mouse):
                 dibujar_resalte(pantalla, rect)
+
+
+
+    def _dibujar_overlay_derrota(self, pantalla):
+        if not self._es_derrota_jugador():
+            self._inicio_anim_derrota = None
+            return
+
+        ahora = pygame.time.get_ticks()
+        if self._inicio_anim_derrota is None:
+            self._inicio_anim_derrota = ahora
+
+        elapsed_ms = ahora - self._inicio_anim_derrota
+        t_seg = elapsed_ms / 1000.0
+
+        # Oscurecimiento progresivo hasta alpha 175 en ~0.45 s
+        alfa_velo = min(175, int(175 * min(1.0, elapsed_ms / 450.0)))
+        velo = pygame.Surface(pantalla.get_size(), pygame.SRCALPHA)
+        velo.fill((0, 0, 0, alfa_velo))
+        pantalla.blit(velo, (0, 0))
+
+        # Preparar cada letra de "DERROTA" para poder balancearla individualmente
+        texto = "DERROTA"
+        ancho_objetivo = int(pantalla.get_width() * 0.85)
+        fuente_base = pygame.font.Font(RUTA_FUENTE, 180)
+        muestra_completa = fuente_base.render(texto, True, (220, 35, 35))
+        escala_x = ancho_objetivo / max(1, muestra_completa.get_width())
+        alto_objetivo = int(muestra_completa.get_height() * escala_x)
+        tam_fuente_ajustado = max(24, int(180 * escala_x))
+        fuente_derrota = pygame.font.Font(RUTA_FUENTE, tam_fuente_ajustado)
+
+        letras_surf = []
+        sombras_surf = []
+        ancho_total_letras = 0
+        for ch in texto:
+            s_rojo = fuente_derrota.render(ch, True, (220, 35, 35))
+            s_sombra = fuente_derrota.render(ch, True, (40, 0, 0))
+            letras_surf.append(s_rojo)
+            sombras_surf.append(s_sombra)
+            ancho_total_letras += s_rojo.get_width()
+
+        # Caída desde arriba del todo hasta el centro en 0.65 s con aceleración suave
+        duracion_caida_s = 0.65
+        progreso_caida = min(1.0, t_seg / duracion_caida_s)
+        ease_caida = progreso_caida ** 2
+
+        centro_x = pantalla.get_width() // 2
+        y_inicial = -alto_objetivo - 40
+        y_final = pantalla.get_height() // 2 - alto_objetivo // 2
+        y_actual = int(y_inicial + (y_final - y_inicial) * ease_caida)
+
+        # Balanceo lateral suave de cada letra (empieza con sutileza y se estabiliza en un vaivén constante)
+        intensidad_balanceo = min(1.0, t_seg / 0.8)
+        amplitud_x = 10.0 * intensidad_balanceo
+        frecuencia = 3.2
+
+        x_cursor = centro_x - ancho_total_letras // 2
+        for i, (s_rojo, s_sombra) in enumerate(zip(letras_surf, sombras_surf)):
+            fase = t_seg * frecuencia + i * 0.55
+            desplazamiento_x = math.sin(fase) * amplitud_x
+            desplazamiento_y = math.cos(fase * 2.0) * (2.5 * intensidad_balanceo)
+
+            pos_x = int(x_cursor + desplazamiento_x)
+            pos_y = int(y_actual + desplazamiento_y)
+
+            pantalla.blit(s_sombra, (pos_x + 6, pos_y + 6))
+            pantalla.blit(s_rojo, (pos_x, pos_y))
+            x_cursor += s_rojo.get_width()
+
+        if self._menu_fin_disponible():
+            self._dibujar_boton_menu_final(pantalla)
+            zonas = self.zonas_navegables()
+            if self.seleccion == 0 and len(zonas) == 1 and zonas[0][0] == "menu":
+                dibujar_resalte(pantalla, zonas[0][1])
+
+    def _es_victoria_jugador(self):
+        combate = self.combate
+        if combate.turno != "fin" or self.ocupado() or self._es_derrota_jugador():
+            return False
+        if hasattr(combate, "equipo_ia") and combate.equipo_ia:
+            if all(p.esta_debilitado() for p in combate.equipo_ia):
+                return True
+        if getattr(combate, "ganador", None) in ("jugador", "usuario", "humano"):
+            return True
+        return False
+    
+    def _dibujar_overlay_victoria(self, pantalla):
+        if not self._es_victoria_jugador():
+            self._inicio_anim_victoria = None
+            return
+
+        ahora = pygame.time.get_ticks()
+        if self._inicio_anim_victoria is None:
+            self._inicio_anim_victoria = ahora
+
+        elapsed_ms = ahora - self._inicio_anim_victoria
+        t_seg = elapsed_ms / 1000.0
+
+        # Oscurecimiento progresivo hasta alpha 175 en ~0.45 s
+        alfa_velo = min(175, int(175 * min(1.0, elapsed_ms / 450.0)))
+        velo = pygame.Surface(pantalla.get_size(), pygame.SRCALPHA)
+        velo.fill((0, 0, 0, alfa_velo))
+        pantalla.blit(velo, (0, 0))
+
+        # Preparar cada letra de "VICTORIA" para poder balancearla individualmente
+        texto = "VICTORIA"
+        ancho_objetivo = int(pantalla.get_width() * 0.85)
+        fuente_base = pygame.font.Font(RUTA_FUENTE, 180)
+        muestra_completa = fuente_base.render(texto, True, (245, 200, 45))
+        escala_x = ancho_objetivo / max(1, muestra_completa.get_width())
+        alto_objetivo = int(muestra_completa.get_height() * escala_x)
+        tam_fuente_ajustado = max(24, int(180 * escala_x))
+        fuente_victoria = pygame.font.Font(RUTA_FUENTE, tam_fuente_ajustado)
+
+        letras_surf = []
+        sombras_surf = []
+        ancho_total_letras = 0
+        for ch in texto:
+            s_dorado = fuente_victoria.render(ch, True, (245, 200, 45))
+            s_sombra = fuente_victoria.render(ch, True, (50, 35, 0))
+            letras_surf.append(s_dorado)
+            sombras_surf.append(s_sombra)
+            ancho_total_letras += s_dorado.get_width()
+
+        # Caída desde arriba del todo hasta el centro en 0.65 s
+        duracion_caida_s = 0.65
+        progreso_caida = min(1.0, t_seg / duracion_caida_s)
+        ease_caida = progreso_caida ** 2
+
+        centro_x = pantalla.get_width() // 2
+        y_inicial = -alto_objetivo - 40
+        y_final = pantalla.get_height() // 2 - alto_objetivo // 2
+        y_actual = int(y_inicial + (y_final - y_inicial) * ease_caida)
+
+        # Balanceo lateral suave de cada letra
+        intensidad_balanceo = min(1.0, t_seg / 0.8)
+        amplitud_x = 10.0 * intensidad_balanceo
+        frecuencia = 3.2
+
+        x_cursor = centro_x - ancho_total_letras // 2
+        for i, (s_dorado, s_sombra) in enumerate(zip(letras_surf, sombras_surf)):
+            fase = t_seg * frecuencia + i * 0.55
+            desplazamiento_x = math.sin(fase) * amplitud_x
+            desplazamiento_y = math.cos(fase * 2.0) * (2.5 * intensidad_balanceo)
+
+            pos_x = int(x_cursor + desplazamiento_x)
+            pos_y = int(y_actual + desplazamiento_y)
+
+            pantalla.blit(s_sombra, (pos_x + 6, pos_y + 6))
+            pantalla.blit(s_dorado, (pos_x, pos_y))
+            x_cursor += s_dorado.get_width()
+
+        if self._menu_fin_disponible():
+            self._dibujar_boton_menu_final(pantalla)
+            zonas = self.zonas_navegables()
+            if self.seleccion == 0 and len(zonas) == 1 and zonas[0][0] == "menu":
+                dibujar_resalte(pantalla, zonas[0][1])
