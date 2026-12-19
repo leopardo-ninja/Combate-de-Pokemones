@@ -6,6 +6,9 @@ from config import (
     ANCHO_VIRTUAL, ALTO_VIRTUAL, BLANCO, FUENTE_GRANDE
 )
 from .utilidades import Boton, dibujar_boton_menu
+# >>> CAMBIO (línea 9 nueva: importa el fondo animado y el latido del logo)
+from .fondo_menu import dibujar_fondo_animado, logo_con_latido
+# <<< CAMBIO
 
 # Textos de los botones del menú, de arriba abajo
 TEXTOS_MENU = ["Combate", "Pokédex", "Salir"]
@@ -43,8 +46,10 @@ def crear_botones_menu():
 # Crea el fondo: color liso con el logo de la UMA repetido en diagonal y muy tenue
 # (si falta la imagen, el fondo queda liso)
 def _crear_fondo():
-    fondo = pygame.Surface((ANCHO_VIRTUAL, ALTO_VIRTUAL))
-    fondo.fill(COLOR_FONDO)
+    # >>> CAMBIO (el mosaico ahora es transparente para que se vea el degradado animado detrás)
+    fondo = pygame.Surface((ANCHO_VIRTUAL, ALTO_VIRTUAL), pygame.SRCALPHA)
+    fondo.fill((0, 0, 0, 0))
+    # <<< CAMBIO
 
     if not os.path.exists(RUTA_LOGO_FONDO):
         return fondo
@@ -82,11 +87,16 @@ def _obtener_logo():
 def dibujar_menu_principal(pantalla, botones, seleccion_idx):
     if "fondo" not in _CACHE_MENU:
         _CACHE_MENU["fondo"] = _crear_fondo()
-    pantalla.blit(_CACHE_MENU["fondo"], (0, 0))
+    # >>> CAMBIO (en vez de pegar el fondo liso, dibuja el fondo animado y le pasa el mosaico)
+    dibujar_fondo_animado(pantalla, _CACHE_MENU["fondo"])
+    # <<< CAMBIO
 
     logo = _obtener_logo()
     if logo:
-        pantalla.blit(logo, logo.get_rect(midtop=(ANCHO_VIRTUAL // 2, Y_LOGO)))
+        # >>> CAMBIO (el logo late suavemente, manteniendo su centro en el mismo lugar)
+        logo_l = logo_con_latido(logo)
+        pantalla.blit(logo_l, logo_l.get_rect(center=(ANCHO_VIRTUAL // 2, Y_LOGO + logo.get_height() // 2)))
+        # <<< CAMBIO
     else:
         # Respaldo si falta assets/ui/logo_menu.png
         titulo = FUENTE_GRANDE.render("POKÉMON UMA EDITION", True, BLANCO)
@@ -94,3 +104,4 @@ def dibujar_menu_principal(pantalla, botones, seleccion_idx):
 
     for idx, boton in enumerate(botones):
         dibujar_boton_menu(pantalla, boton, idx == seleccion_idx)
+        

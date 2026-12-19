@@ -3,11 +3,16 @@ import math
 import pygame
 
 from config import (
-    BLANCO, AZUL_DS, COLORES_TIPO, FUENTE, FUENTE_CHICA, FUENTE_GRANDE
+    # >>> CAMBIO (se agregó VERDE_BOTON)
+    BLANCO, AZUL_DS, VERDE_BOTON, COLORES_TIPO, FUENTE, FUENTE_CHICA, FUENTE_GRANDE
+    # <<< CAMBIO
 )
 from pokemons import SECCIONES_POKEMON, LISTA_POKEMONS, EVOLUCIONES
 from .utilidades import pos_virtual, dibujar_resalte
 from .recursos import obtener_pokemon
+# >>> CAMBIO (dibujos compartidos: hexágono, etiqueta de tipo y pokébola)
+from .dibujos import mezclar, dibujar_hexagono_stats, dibujar_chip_tipo, dibujar_pokebola
+# <<< CAMBIO
 
 # Misma idea que la arena: cuadrícula de celdas con foco por flechas/mouse y panel de vista previa a la derecha
 COLUMNAS_SEL = 6
@@ -15,10 +20,21 @@ CELDA_SEL = (215, 150)
 ORIGEN_SEL = (60, 120)
 FILAS_VISIBLES_SEL = 5                     # filas que caben en pantalla; si hay más, la cuadrícula se desplaza
 RECT_PANEL_SEL = pygame.Rect(1360, 120, 520, 800)          # panel alto (lo usa la Pokédex para la ficha)
-RECT_PANEL_VISTA_SEL = pygame.Rect(1360, 120, 520, 560)    # panel de la selección: solo imagen, nombre y tipo
+# >>> CAMBIO (el panel de la selección ahora es alto, con imagen, nombre, tipo y hexágono; la imagen es más chica para que quepa todo)
+RECT_PANEL_VISTA_SEL = pygame.Rect(1360, 120, 520, 800)
 TAM_POKEMON_CELDA = (96, 96)
-TAM_POKEMON_PANEL = (400, 400)
+TAM_POKEMON_PANEL = (300, 300)
+# <<< CAMBIO
 COLOR_BORDE_CELDA = (70, 85, 120)          # borde de una celda cuyo tipo no tiene color asignado
+
+# >>> CAMBIO (constantes nuevas: la bandeja del equipo, el hexágono del panel y el botón de evoluciones de la selección)
+X_BANDEJA, Y_BANDEJA = 60, 885             # la bandeja con las ranuras del equipo va debajo de la cuadrícula
+ANCHO_RANURA, ALTO_RANURA, SEP_RANURA = 400, 110, 20
+RADIO_HEXAGONO_PANEL = 112
+STAT_MAX = 130                             # valor que llega a la punta del hexágono (igual que en ficha.py)
+COLOR_PANEL = (40, 45, 65)
+RECT_BOTON_EVO_SEL = pygame.Rect(1360, 940, 520, 70)   # en la selección el botón de evoluciones va debajo del panel de la derecha
+# <<< CAMBIO
 
 
 # Botón "VER EVOLUCIONES" / "VOLVER" (debajo de la cuadrícula) y medidas de la vista de evoluciones
@@ -118,6 +134,13 @@ class EscenaSeleccion:
         elif fila >= self.scroll + FILAS_VISIBLES_SEL:
             self.scroll = fila - FILAS_VISIBLES_SEL + 1
 
+    # >>> CAMBIO (función nueva: la Pokédex usa el botón de siempre; la selección lo pone debajo del panel de la derecha, porque abajo a la izquierda está la bandeja)
+    def _rect_boton_evo(self):
+        if self.modo == "pokedex":
+            return RECT_BOTON_EVO
+        return RECT_BOTON_EVO_SEL
+    # <<< CAMBIO
+
     def _boton_evo_visible(self):
         return self.formas_evo is not None or (self.fijado and len(self.cadenas[self.idx]) > 1)
 
@@ -161,7 +184,9 @@ class EscenaSeleccion:
     # Clic sobre el botón de evoluciones: lo abre o, si ya estaba abierta la vista, vuelve a la cuadrícula.
     # Devuelve "evoluciones", "volver" o None si el clic no fue sobre el botón (o el botón no está visible)
     def _clic_boton(self, pos):
-        if not RECT_BOTON_EVO.collidepoint(pos):
+        # >>> CAMBIO (usa el rectángulo según el modo)
+        if not self._rect_boton_evo().collidepoint(pos):
+        # <<< CAMBIO
             return None
         if self.formas_evo is not None:
             self.cerrar_evoluciones()
@@ -179,14 +204,19 @@ class EscenaSeleccion:
             texto = "VOLVER (ESC)"
         else:
             texto = f"VER EVOLUCIONES ({self.lista[self.idx].nombre.capitalize()})"
-        pygame.draw.rect(pantalla, (55, 65, 100), RECT_BOTON_EVO, border_radius=12)
-        pygame.draw.rect(pantalla, AZUL_DS, RECT_BOTON_EVO, 3, border_radius=12)
+        # >>> CAMBIO (usa el rectángulo según el modo)
+        rect_boton = self._rect_boton_evo()
+        pygame.draw.rect(pantalla, (55, 65, 100), rect_boton, border_radius=12)
+        pygame.draw.rect(pantalla, AZUL_DS, rect_boton, 3, border_radius=12)
         txt = FUENTE.render(texto, True, BLANCO)
-        ancho_max = RECT_BOTON_EVO.w - 20
+        ancho_max = rect_boton.w - 20
+        # <<< CAMBIO
         if txt.get_width() > ancho_max:
             nuevo_alto = int(txt.get_height() * ancho_max / txt.get_width())
             txt = pygame.transform.smoothscale(txt, (ancho_max, nuevo_alto))
-        pantalla.blit(txt, txt.get_rect(center=RECT_BOTON_EVO.center))
+        # >>> CAMBIO
+        pantalla.blit(txt, txt.get_rect(center=rect_boton.center))
+        # <<< CAMBIO
 
     # Dibuja la vista de evoluciones (ocupa el lugar de la cuadrícula): la base y sus evoluciones en fila
     def _dibujar_evoluciones(self, pantalla):
@@ -328,6 +358,12 @@ class EscenaSeleccion:
                 self.idx_evo = k
                 return self.elegir()
             return None
+        # >>> CAMBIO (un clic sobre una ranura de la bandeja quita ese pokémon del equipo)
+        for k in range(len(self.equipo)):
+            if self._rect_ranura(k).collidepoint(pos):
+                self.equipo.pop(k)
+                return "quitado"
+        # <<< CAMBIO
         for i in range(len(self.lista)):
             if self._visible(i) and self._rect(i).collidepoint(pos):
                 if i != self.idx:
@@ -358,25 +394,120 @@ class EscenaSeleccion:
             if not self._visible(i):
                 continue
             rect = self._rect(i)
-            resaltado = self._esta_resaltada(i)
-            if resaltado:
+            # >>> CAMBIO (la celda con el foco lleva el resalte plateado; las ya elegidas, borde verde y su número de orden)
+            foco = i == self.idx
+            elegido = self._esta_elegida(i)
+            if foco:
                 color_fondo = (55, 65, 100)
+                grosor_borde = 4
+            elif elegido:
+                color_fondo = (35, 62, 58)
                 grosor_borde = 4
             else:
                 color_fondo = (35, 42, 60)
                 grosor_borde = 2
-            color_borde = COLORES_TIPO.get(self.tipos[i], COLOR_BORDE_CELDA)
+            if elegido:
+                color_borde = VERDE_BOTON
+            else:
+                color_borde = COLORES_TIPO.get(self.tipos[i], COLOR_BORDE_CELDA)
             pygame.draw.rect(pantalla, color_fondo, rect, border_radius=12)
             pygame.draw.rect(pantalla, color_borde, rect, grosor_borde, border_radius=12)
-            if resaltado:
+            if foco:
                 dibujar_resalte(pantalla, rect)
+            # <<< CAMBIO
             imagen = obtener_pokemon(pokemon.nombre, "frente", TAM_POKEMON_CELDA)
             if imagen:
                 pantalla.blit(imagen, imagen.get_rect(midtop=(rect.centerx, rect.y + 8)))
             txt = FUENTE_CHICA.render(pokemon.nombre.capitalize(), True, BLANCO)
             pantalla.blit(txt, txt.get_rect(center=(rect.centerx, rect.bottom - 22)))
+            # >>> CAMBIO (círculo verde con el número de orden en que se eligió, en la esquina de la celda)
+            if elegido:
+                for forma in self.cadenas[i]:
+                    if forma in self.equipo:
+                        orden = self.equipo.index(forma) + 1
+                pygame.draw.circle(pantalla, VERDE_BOTON, (rect.right - 22, rect.y + 22), 15)
+                pygame.draw.circle(pantalla, BLANCO, (rect.right - 22, rect.y + 22), 15, 2)
+                numero = FUENTE_CHICA.render(str(orden), True, BLANCO)
+                pantalla.blit(numero, numero.get_rect(center=(rect.right - 22, rect.y + 22)))
+            # <<< CAMBIO
         pantalla.set_clip(None)
         self._dibujar_boton_evo(pantalla)
+
+    # >>> CAMBIO (funciones nuevas: la bandeja del equipo y el panel de vista previa con hexágono)
+    # True si la celda i (o alguna de sus evoluciones) ya está en el equipo
+    def _esta_elegida(self, i):
+        for forma in self.cadenas[i]:
+            if forma in self.equipo:
+                return True
+        return False
+
+    # Rectángulo de la ranura k de la bandeja del equipo
+    def _rect_ranura(self, k):
+        return pygame.Rect(X_BANDEJA + k * (ANCHO_RANURA + SEP_RANURA), Y_BANDEJA, ANCHO_RANURA, ALTO_RANURA)
+
+    # Bandeja con una ranura por cada pokémon que hay que elegir: las llenas muestran imagen, nombre y tipo; la siguiente vacía se resalta
+    def _dibujar_bandeja(self, pantalla):
+        for k in range(self.meta):
+            rect = self._rect_ranura(k)
+            if k < len(self.equipo):
+                pokemon = self.equipo[k]
+                color_tipo = COLORES_TIPO.get(pokemon.tipo.upper(), COLOR_BORDE_CELDA)
+                pygame.draw.rect(pantalla, COLOR_PANEL, rect, border_radius=12)
+                pygame.draw.rect(pantalla, color_tipo, rect, 3, border_radius=12)
+                imagen = obtener_pokemon(pokemon.nombre, "frente", TAM_POKEMON_CELDA)
+                if imagen:
+                    pantalla.blit(imagen, imagen.get_rect(center=(rect.x + 70, rect.centery)))
+                pantalla.blit(FUENTE.render(pokemon.nombre.capitalize(), True, BLANCO), (rect.x + 136, rect.y + 20))
+                dibujar_chip_tipo(pantalla, pokemon.tipo, pygame.Rect(rect.x + 136, rect.y + 62, 130, 30))
+            else:
+                es_siguiente = k == len(self.equipo)
+                pygame.draw.rect(pantalla, (30, 35, 52), rect, border_radius=12)
+                if es_siguiente:
+                    pygame.draw.rect(pantalla, (130, 150, 200), rect, 3, border_radius=12)
+                else:
+                    pygame.draw.rect(pantalla, COLOR_BORDE_CELDA, rect, 2, border_radius=12)
+                dibujar_pokebola(pantalla, (rect.x + 70, rect.centery), 28, True)
+                texto = "Elige un pokémon" if es_siguiente else "Vacío"
+                pantalla.blit(FUENTE_CHICA.render(texto, True, (150, 165, 200)), (rect.x + 136, rect.centery - 12))
+            # Número de la ranura en la esquina
+            pygame.draw.circle(pantalla, (55, 65, 100), (rect.x + 16, rect.y + 16), 14)
+            pygame.draw.circle(pantalla, (130, 150, 200), (rect.x + 16, rect.y + 16), 14, 2)
+            numero = FUENTE_CHICA.render(str(k + 1), True, BLANCO)
+            pantalla.blit(numero, numero.get_rect(center=(rect.x + 16, rect.y + 16)))
+        ayuda = FUENTE_CHICA.render("Flechas o mouse: moverte  ·  ENTER o clic: elegir  ·  clic en una ranura: quitar  ·  E: evoluciones  ·  ESC: volver",
+                                    True, (150, 165, 200))
+        pantalla.blit(ayuda, (X_BANDEJA, Y_BANDEJA + ALTO_RANURA + 22))
+
+    # Panel de la derecha: imagen sobre un círculo del color del tipo, nombre, tipo y el hexágono con las 6 estadísticas
+    def _dibujar_panel_vista(self, pantalla):
+        pokemon = self._pokemon_foco()
+        color_tipo = COLORES_TIPO.get(pokemon.tipo.upper(), AZUL_DS)
+        panel = RECT_PANEL_VISTA_SEL
+        pygame.draw.rect(pantalla, COLOR_PANEL, panel, border_radius=15)
+        pygame.draw.rect(pantalla, color_tipo, panel, 4, border_radius=15)
+        pygame.draw.circle(pantalla, mezclar(COLOR_PANEL, color_tipo, 0.28), (panel.centerx, panel.y + 166), 150)
+        imagen = obtener_pokemon(pokemon.nombre, "frente", TAM_POKEMON_PANEL)
+        if imagen:
+            pantalla.blit(imagen, imagen.get_rect(midtop=(panel.centerx, panel.y + 16)))
+        txt = FUENTE_GRANDE.render(pokemon.nombre.upper(), True, color_tipo)
+        pantalla.blit(txt, txt.get_rect(center=(panel.centerx, panel.y + 342)))
+
+        # Etiqueta de tipo; si ya está en el equipo se agrega una etiqueta verde al lado
+        if pokemon in self.equipo:
+            dibujar_chip_tipo(pantalla, pokemon.tipo, pygame.Rect(panel.centerx - 170, panel.y + 370, 160, 34))
+            etiqueta = pygame.Rect(panel.centerx + 10, panel.y + 370, 160, 34)
+            pygame.draw.rect(pantalla, VERDE_BOTON, etiqueta, border_radius=10)
+            pygame.draw.rect(pantalla, BLANCO, etiqueta, 2, border_radius=10)
+            txt = FUENTE_CHICA.render("EN TU EQUIPO", True, BLANCO)
+            pantalla.blit(txt, txt.get_rect(center=etiqueta.center))
+        else:
+            dibujar_chip_tipo(pantalla, pokemon.tipo, pygame.Rect(panel.centerx - 80, panel.y + 370, 160, 34))
+
+        # Hexágono en orden horario desde arriba: HP, Ataque, Defensa, Velocidad, Def. Esp., At. Esp.
+        datos = [("HP", pokemon.hp), ("Ataque", pokemon.ataque), ("Defensa", pokemon.defensa),
+                 ("Velocidad", pokemon.velocidad), ("Def. Esp.", pokemon.def_esp), ("At. Esp.", pokemon.atk_esp)]
+        dibujar_hexagono_stats(pantalla, (panel.centerx, panel.y + 600), RADIO_HEXAGONO_PANEL, datos, color_tipo, False, STAT_MAX)
+    # <<< CAMBIO
 
     def dibujar(self, pantalla):
         pantalla.fill((25, 28, 40))
@@ -385,16 +516,7 @@ class EscenaSeleccion:
 
         self._dibujar_cuadricula(pantalla)
 
-        # Panel de vista previa del pokémon con el foco
-        pokemon = self._pokemon_foco()
-        color_tipo = COLORES_TIPO.get(pokemon.tipo.upper(), AZUL_DS)
-        panel = RECT_PANEL_VISTA_SEL
-        pygame.draw.rect(pantalla, (40, 45, 65), panel, border_radius=15)
-        pygame.draw.rect(pantalla, color_tipo, panel, 4, border_radius=15)
-        imagen = obtener_pokemon(pokemon.nombre, "frente", TAM_POKEMON_PANEL)
-        if imagen:
-            pantalla.blit(imagen, imagen.get_rect(midtop=(panel.centerx, panel.y + 20)))
-        txt = FUENTE_GRANDE.render(pokemon.nombre.upper(), True, color_tipo)
-        pantalla.blit(txt, txt.get_rect(center=(panel.centerx, panel.y + 450)))
-        txt = FUENTE.render(f"Tipo: {pokemon.tipo}", True, color_tipo)
-        pantalla.blit(txt, txt.get_rect(center=(panel.centerx, panel.y + 500)))
+        # >>> CAMBIO (el panel de la derecha y la bandeja del equipo se dibujan con las funciones nuevas)
+        self._dibujar_panel_vista(pantalla)
+        self._dibujar_bandeja(pantalla)
+        # <<< CAMBIO

@@ -8,8 +8,14 @@ from pokemons import LISTA_POKEMONS
 from motor_combate import calcular_pp
 from .utilidades import separar_texto_en_lineas
 from .recursos import obtener_pokemon
+# >>> CAMBIO (el hexágono de estadísticas vive en dibujos.py, un archivo nuevo)
+from .dibujos import dibujar_hexagono_stats, alto_hexagono_stats
+# <<< CAMBIO
 
-STAT_MAX = 130                      # valor que llena la barra de estadística
+STAT_MAX = 130                      # valor que llena la barra de estadística (y que llega a la punta del hexágono)
+# >>> CAMBIO (tamaño del hexágono de estadísticas)
+RADIO_HEXAGONO = 100
+# <<< CAMBIO
 MARGEN_SUP = 12                     # espacio sobre la imagen
 SEP_IMAGEN = 6                      # espacio entre la imagen y el nombre
 MARGEN_INF = 14                     # espacio libre al final de la ficha
@@ -62,14 +68,14 @@ def _texto_de_la_ficha(superficie, rect, pokemon, y, color_tipo, dibujar):
         superficie.blit(txt, txt.get_rect(midtop=(centro, y)))
     y += FUENTE.get_height() + 10
 
-    # Estadísticas con barra (lista de pares: nombre que se muestra, valor)
-    estadisticas = [("Ataque", pokemon.ataque), ("Defensa", pokemon.defensa), ("At. Esp.", pokemon.atk_esp),
-                    ("Def. Esp.", pokemon.def_esp), ("Velocidad", pokemon.velocidad)]
-    for etiqueta, valor in estadisticas:
-        if dibujar:
-            _dibujar_barra(superficie, x, y, x_derecho, etiqueta, valor, color_tipo)
-        y += FUENTE_CHICA.get_linesize() + 4
-    y += 6
+    # >>> CAMBIO (en vez de las 5 barras, un hexágono con las 6 estadísticas; en orden horario desde arriba)
+    estadisticas = [("HP", pokemon.hp), ("Ataque", pokemon.ataque), ("Defensa", pokemon.defensa),
+                    ("Velocidad", pokemon.velocidad), ("Def. Esp.", pokemon.def_esp), ("At. Esp.", pokemon.atk_esp)]
+    alto_hexagono = alto_hexagono_stats(RADIO_HEXAGONO, True)
+    if dibujar:
+        dibujar_hexagono_stats(superficie, (centro, y + alto_hexagono // 2), RADIO_HEXAGONO, estadisticas, color_tipo, True, STAT_MAX)
+    y += alto_hexagono + 6
+    # <<< CAMBIO
 
     # Descripción (partida en varias líneas para que quepa en el ancho de la ficha)
     for linea in separar_texto_en_lineas(pokemon.desc, FUENTE_CHICA, rect.width - 60):
